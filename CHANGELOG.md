@@ -1,3 +1,8 @@
+## 0.30.41
+
+- Bring the objective tools to Home in both the folded row and the split detail: People and the agenda indicator, File Focus reveal, copy path, Update, related files, objective chat, Review Files, and View Review.
+- Share the objective More menu with All. Keep action management and update history collapsible, and keep the quick checklist first. Finder remains available on desktop.
+
 ## 0.30.40
 
 - Edit individual actions from the Home checklist and see their due dates there. Action dates do not change the parent objective deadline.

@@ -103,7 +103,12 @@ export class TaskDashboardView extends ItemView {
 
   constructor(leaf: WorkspaceLeaf, private readonly taskPlugin: FjgTaskManagerPlugin) {
     super(leaf);
-    this.focusHome = new FocusHome(taskPlugin, () => this.render());
+    this.focusHome = new FocusHome(taskPlugin, () => this.render(), {
+      controls: (parent, task, guard, reopen) => this.renderObjectiveControls(parent, task, { guard, reopen }),
+      files: (parent, task, disclosure) => this.renderObjectiveFiles(parent, task, disclosure),
+      actions: (parent, task) => this.renderSubtasks(parent, task, true),
+      updates: (parent, task) => this.renderRecentUpdates(parent, task),
+    });
   }
 
   getViewType(): string {
@@ -1017,64 +1022,8 @@ export class TaskDashboardView extends ItemView {
       meta.createSpan({ text: `Delegated to ${task.record.delegated_to}`, cls: "fjg-task-static-meta" });
     }
 
-    const controls = overview.createDiv({ cls: "fjg-task-controls" });
-    const folder = controls.createEl("button", {
-      cls: "fjg-task-folder-button",
-      attr: { type: "button", "aria-label": `Open objective Files folder in Finder for ${task.record.title}` }
-    });
-    const folderIcon = folder.createSpan();
-    setIcon(folderIcon, "folder-open");
-    folder.createSpan({ text: "Folder" });
-    folder.addEventListener("click", () => void this.taskPlugin.openTaskFileLocation(task.record.task_id));
-    const fileFocusLocation = controls.createEl("button", {
-      text: "Show in file",
-      cls: "fjg-task-file-focus-button",
-      attr: {
-        type: "button",
-        "aria-label": `Reveal the objective Files location in FJG File Focus for ${task.record.title}`
-      }
-    });
-    fileFocusLocation.addEventListener("click", () => void this.taskPlugin.showTaskFileLocationInFileFocus(task.record.task_id));
-    const copyPath = controls.createEl("button", {
-      cls: "fjg-task-copy-path-button",
-      attr: { type: "button", "aria-label": `Copy the objective attachment folder path for ${task.record.title}` }
-    });
-    const copyPathIcon = copyPath.createSpan();
-    setIcon(copyPathIcon, "copy");
-    copyPath.createSpan({ text: "Copy" });
-    copyPath.addEventListener("click", () => void this.taskPlugin.copyTaskFolderPath(task.record.task_id));
-    if (converted) {
-      main.createEl("p", { text: "Work continues in the linked action", cls: "fjg-task-conversion-note" });
-    } else if (task.record.status === "completed" || task.record.status === "archived") {
-      const reopen = controls.createEl("button", {
-        text: "Reopen",
-        cls: "mod-cta",
-        attr: { type: "button", "aria-label": `Reopen ${task.record.title} to its previous status` }
-      });
-      reopen.addEventListener("click", async () => {
-        try {
-          await this.taskPlugin.changeStatus(task.record.task_id, "restore");
-          this.render();
-        } catch (error) {
-          new Notice(error instanceof Error ? error.message : String(error));
-        }
-      });
-    } else {
-      const update = controls.createEl("button", {
-        text: "Update",
-        cls: "mod-cta fjg-task-update-button",
-        attr: { type: "button", "aria-label": `Add an update to ${task.record.title}` }
-      });
-      update.addEventListener("click", () => this.taskPlugin.openUpdateModal(task.record.task_id));
-    }
-    renderObjectiveMoreMenu(controls, task.record.title, {
-      rename: () => this.taskPlugin.openRenameTaskModal(task.record.task_id),
-      move: () => this.taskPlugin.openTaskRelocationModal(task.record.task_id),
-      addFile: () => this.taskPlugin.openTaskFileModal(task.record.task_id),
-      convert: () => new ConvertSubtasksModal(this.app, this.taskPlugin.workspaceService, () => this.render(), task.record.task_id).open(),
-      complete: converted || task.record.status === "completed" || task.record.status === "archived" ? undefined : () => this.taskPlugin.openArchiveTaskModal(task.record.task_id),
-      remove: () => void this.taskPlugin.openDeleteObjectiveModal(task.record.task_id)
-    });
+    if (converted) main.createEl("p", { text: "Work continues in the linked action", cls: "fjg-task-conversion-note" });
+    this.renderObjectiveControls(overview, task);
     if (compact) {
       const summary = row.createEl("button", { cls: "fjg-home-action-summary", text: task.record.subtasks.length
         ? `Actions · ${task.record.subtasks.filter(sub => sub.completed).length} of ${task.record.subtasks.length} complete` : "Actions · Add your first step" });
@@ -1088,11 +1037,82 @@ export class TaskDashboardView extends ItemView {
     this.renderRecentUpdates(row, task);
   }
 
-  private renderObjectiveFiles(parent: HTMLElement, task: IndexedTask): void {
+  private renderObjectiveControls(parent: HTMLElement, task: IndexedTask, home?: { guard: () => void; reopen: () => void }): void {
+    const id = task.record.task_id;
+    const converted = isConvertedOriginal(task.record);
+    const controls = parent.createDiv({ cls: "fjg-task-controls" });
+    const invoke = (action: () => void | Promise<void>) => () => {
+      try {
+        home?.guard();
+        void Promise.resolve(action()).catch(error => new Notice(error instanceof Error ? error.message : String(error)));
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error));
+      }
+    };
+    // Finder remains available on desktop, but isn't an actionable shortcut on iOS.
+    if (!home || Platform.isDesktopApp) {
+      const folder = controls.createEl("button", {
+        cls: "fjg-task-folder-button",
+        attr: { type: "button", "aria-label": `Open objective Files folder in Finder for ${task.record.title}` }
+      });
+      const folderIcon = folder.createSpan();
+      setIcon(folderIcon, "folder-open");
+      folder.createSpan({ text: "Folder" });
+      folder.addEventListener("click", invoke(() => this.taskPlugin.openTaskFileLocation(id)));
+    }
+    const fileFocusLocation = controls.createEl("button", {
+      text: "Show in file",
+      cls: "fjg-task-file-focus-button",
+      attr: {
+        type: "button",
+        "aria-label": `Reveal the objective Files location in FJG File Focus for ${task.record.title}`
+      }
+    });
+    fileFocusLocation.addEventListener("click", invoke(() => this.taskPlugin.showTaskFileLocationInFileFocus(id)));
+    const copyPath = controls.createEl("button", {
+      cls: "fjg-task-copy-path-button",
+      attr: { type: "button", "aria-label": `Copy the objective attachment folder path for ${task.record.title}` }
+    });
+    const copyPathIcon = copyPath.createSpan();
+    setIcon(copyPathIcon, "copy");
+    copyPath.createSpan({ text: "Copy" });
+    copyPath.addEventListener("click", invoke(() => this.taskPlugin.copyTaskFolderPath(id)));
+    if (!converted && (task.record.status === "completed" || task.record.status === "archived")) {
+      const reopen = controls.createEl("button", {
+        text: "Reopen",
+        cls: "mod-cta",
+        attr: { type: "button", "aria-label": `Reopen ${task.record.title} to its previous status` }
+      });
+      reopen.addEventListener("click", invoke(home?.reopen ?? (async () => {
+        await this.taskPlugin.changeStatus(id, "restore");
+        this.render();
+      })));
+    } else if (!converted) {
+      const update = controls.createEl("button", {
+        text: "Update",
+        cls: "mod-cta fjg-task-update-button",
+        attr: { type: "button", "aria-label": `Add an update to ${task.record.title}` }
+      });
+      update.addEventListener("click", invoke(() => this.taskPlugin.openUpdateModal(id, home ? { appView: true } : undefined)));
+    }
+    renderObjectiveMoreMenu(controls, task.record.title, {
+      rename: invoke(() => this.taskPlugin.openRenameTaskModal(id)),
+      move: invoke(() => this.taskPlugin.openTaskRelocationModal(id)),
+      addFile: invoke(() => this.taskPlugin.openTaskFileModal(id)),
+      convert: invoke(() => new ConvertSubtasksModal(this.app, this.taskPlugin.workspaceService, () => this.render(), id).open()),
+      complete: converted || task.record.status === "completed" || task.record.status === "archived" ? undefined : invoke(() => this.taskPlugin.openArchiveTaskModal(id)),
+      remove: invoke(() => this.taskPlugin.openDeleteObjectiveModal(id)),
+      openNote: home && invoke(() => this.taskPlugin.openTask(id)),
+      openFiles: home && invoke(() => this.taskPlugin.openObjectiveWorkspace(id, true)),
+    });
+  }
+
+  private renderObjectiveFiles(parent: HTMLElement, task: IndexedTask, disclosure?: { initiallyOpen: boolean; onToggle: (open: boolean) => void }): void {
     const files = this.taskPlugin.workspaceService.objectiveFiles(task.record.task_id);
     const taskId = task.record.task_id;
     const observedPath = task.taskFile.path;
     renderObjectiveFilesDisclosure(parent, {
+      ...disclosure,
       count: files.length,
       openChat: () => this.taskPlugin.openObjectiveChat(taskId, observedPath),
       openReview: (mode) => this.taskPlugin.openObjectiveFileReview(taskId, observedPath, mode),
@@ -1115,39 +1135,45 @@ export class TaskDashboardView extends ItemView {
     });
   }
 
-  private renderSubtasks(parent: HTMLElement, task: IndexedTask): void {
+  private renderSubtasks(parent: HTMLElement, task: IndexedTask, inHome = false): void {
     const service = this.taskPlugin.workspaceService;
     const taskId = task.record.task_id;
     const subs = task.record.subtasks;
-    const section = parent.createEl("details", { cls: "fjg-subtasks" });
-    section.open = this.expandedSubtasks.has(taskId);
-    section.addEventListener("toggle", () => { if (section.open) this.expandedSubtasks.add(taskId); else this.expandedSubtasks.delete(taskId); });
-    const summary = section.createEl("summary", { text: subs.length ? `Actions · ${subs.filter((sub) => sub.completed).length} of ${subs.length} complete` : "Actions · Add your first step" });
-    if (subs.length) {
+    const section = parent.createEl("details", { cls: inHome ? "fjg-subtasks fjg-focus-subtasks" : "fjg-subtasks" });
+    const expansionKey = inHome ? "home:" + taskId : taskId;
+    section.open = this.expandedSubtasks.has(expansionKey);
+    section.addEventListener("toggle", () => {
+      if (!section.isConnected && inHome) return;
+      if (section.open) this.expandedSubtasks.add(expansionKey);
+      else this.expandedSubtasks.delete(expansionKey);
+    });
+    const summary = section.createEl("summary", { text: inHome ? "Manage actions" : subs.length ? `Actions · ${subs.filter((sub) => sub.completed).length} of ${subs.length} complete` : "Actions · Add your first step" });
+    if (subs.length && !inHome) {
       const progress = summary.createEl("progress", { attr: { max: String(subs.length), value: String(subs.filter((sub) => sub.completed).length), "aria-label": "Action completion" } });
       progress.addClass("fjg-subtask-progress");
     }
     mountExpandedContent(section, () => {
+      const canEdit = !task.archived && (!inHome || task.record.status !== "completed");
       const run = async (action: () => Promise<unknown>) => { try { await action(); this.render(); } catch (error) { new Notice(String(error), 8000); } };
       for (const [index, sub] of subs.entries()) {
         const item = section.createDiv({ cls: "fjg-subtask-item" });
         const line = item.createDiv({ cls: "fjg-subtask-line" });
         const check = line.createEl("input", { type: "checkbox", attr: { "aria-label": `Complete action ${sub.title}` } });
-        check.checked = sub.completed; check.disabled = task.archived;
+        check.checked = sub.completed; check.disabled = !canEdit;
         check.addEventListener("change", () => void run(() => service.updateSubtask(taskId, sub.id, { status: check.checked ? "completed" : "do-soon" })));
         line.createSpan({ text: sub.title, cls: sub.completed ? "fjg-subtask-done" : "fjg-subtask-title" });
         line.createSpan({ text: statusLabel(sub.status), cls: "fjg-task-static-meta" });
         if (sub.due) line.createSpan({ text: `Due ${sub.due}`, cls: "fjg-task-static-meta" });
         const copy = line.createEl("button", { text: "Copy path", attr: { "aria-label": `Copy action folder path for ${sub.title}` } });
         copy.addEventListener("click", () => void run(async () => { await navigator.clipboard.writeText(taskFolderClipboardPath(await service.ensureSubtaskFolder(taskId, sub.id))); new Notice("Action folder path copied."); }));
-        if (!task.archived) {
+        if (canEdit) {
           for (const direction of ["up", "down"] as const) {
             const move = line.createEl("button", { text: direction === "up" ? "↑ Move up" : "↓ Move down", cls: "fjg-action-move",
               attr: { "aria-label": `Move action ${sub.title} ${direction}` } });
             move.disabled = direction === "up" ? index === 0 : index === subs.length - 1;
             move.addEventListener("click", () => {
               section.querySelectorAll<HTMLButtonElement>(".fjg-action-move").forEach((button) => { button.disabled = true; });
-              this.expandedSubtasks.add(taskId);
+              this.expandedSubtasks.add(expansionKey);
               void run(() => service.moveSubtask(taskId, sub.id, direction)).finally(() => this.render());
             });
           }
@@ -1176,7 +1202,7 @@ export class TaskDashboardView extends ItemView {
           history.createEl("pre", { text: sub.history, cls: "fjg-subtask-notes" });
         }
       }
-      if (!task.archived) {
+      if (canEdit && !inHome) {
         const add = section.createEl("button", { text: "+ Add action" });
         add.addEventListener("click", () => new SubtaskEditModal(this.app, null, async (title, due, notes, status) => {
           await service.addSubtask(taskId, title, { due, notes, status });

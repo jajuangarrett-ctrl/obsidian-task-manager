@@ -431,8 +431,55 @@ async function runScenarios(page, out) {
     await page.setViewportSize({width:w,height:w===386?678:669});
     await row().click();
     const details=w===386?pane1:reading;
-    await details.locator("summary").filter({hasText:"More"}).click();
-    await details.getByRole("button",{name:"Move",exact:true}).click();
+    const selected=details.locator(".fjg-focus-detail");
+    const title="Confirm advisor coverage";
+    const click = (name) => selected.getByRole("button",{name,exact:true}).tap();
+    for(const [name, action] of [
+      [`Choose People for ${title}`, "people"],
+      [`Reveal the objective Files location in FJG File Focus for ${title}`, "reveal"],
+      [`Copy the objective attachment folder path for ${title}`, "copy"],
+      [`Add an update to ${title}`, "add-update"],
+      ["Review Files", "review"], ["View Review", "review"],
+    ]){
+      const control=selected.getByRole("button",{name,exact:true});
+      assert.ok((await control.boundingBox()).height>=44);
+      await click(name);
+      const event=await page.evaluate(()=>window.fixtureEvents.at(-1));
+      assert.equal(event.action,action);
+      assert.equal(event.args[0],"obj_4");
+      if(action==="review")assert.deepEqual(event.args,["obj_4","08 Tasks/Inbox/Files/Confirm advisor coverage/task.md",name==="Review Files"?"review":"view"]);
+    }
+    await selected.getByText("People: Example colleague · On agendas",{exact:true}).waitFor();
+    assert.equal(await selected.getByRole("button",{name:/Finder/}).count(),0);
+    const files=selected.getByRole("button",{name:"Files · 1",exact:true});
+    if(await files.getAttribute("aria-expanded")!=="true")await files.tap();
+    await click("Open Synthetic briefing.md");
+    assert.equal(await page.evaluate(()=>window.fixtureEvents.at(-1).args[0]),"08 Tasks/Inbox/Files/Confirm advisor coverage/Files/Synthetic briefing.md");
+    await page.evaluate(()=>window.focusFixture.rerender());
+    assert.equal(await files.getAttribute("aria-expanded"),"true");
+    const advanced=selected.locator(".fjg-focus-subtasks > summary");
+    if(!await advanced.locator("..").evaluate(el=>el.open))await advanced.tap();
+    await selected.getByRole("button",{name:"Attach file to action Check draft schedule"}).waitFor();
+    await selected.getByRole("button",{name:"Move action Check draft schedule up"}).waitFor();
+    await selected.getByRole("button",{name:"Promote",exact:true}).waitFor();
+    const history=selected.locator(".fjg-focus-history > summary");
+    if(!await history.locator("..").evaluate(el=>el.open))await history.tap();
+    await selected.getByText("Synthetic update for Home parity.",{exact:true}).waitFor();
+    const more=selected.locator(".fjg-task-more > summary");
+    for(const [name,action] of [["Rename","rename"],["Add file","add-file"],["Complete","complete-confirmation"],["Delete…","delete-preview"],["Open note","open"],["Open Files workspace","files"]]){
+      await more.tap();
+      await click(`${name} ${title}`);
+      assert.equal(await page.evaluate(()=>window.fixtureEvents.at(-1).action),action);
+    }
+    const widthAudit=await selected.evaluate(e=>{
+      const right=e.getBoundingClientRect().left+e.clientWidth;
+      return {outer:e.scrollWidth,inner:e.clientWidth,spills:[...e.querySelectorAll("*")].filter(x=>x.getBoundingClientRect().right>right+1 || x.clientWidth && x.scrollWidth>x.clientWidth+1).map(x=>[x.className,x.clientWidth,x.scrollWidth,x.textContent.slice(0,80)])};
+    });
+    assert.ok(widthAudit.outer<=widthAudit.inner+1,`No horizontal overflow at ${w}: ${JSON.stringify(widthAudit)}`);
+    await more.tap();
+    await selected.getByRole("button",{name:`Convert to action ${title}`,exact:true}).waitFor();
+    await screen(`09-home-objective-controls-${w}`);
+    await click(`Move folder ${title}`);
     const dialog=page.getByRole("dialog",{name:/Move objective/});
     const select=dialog.getByRole("option");
     const confirm=dialog.getByRole("button",{name:"Move objective"});
@@ -469,5 +516,5 @@ async function runScenarios(page, out) {
   assert.equal(await trash.count(),0);
   await deletion.getByRole("button",{name:"Close"}).click();
   assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="trash-preview").map(e=>e.args)),[[{acknowledgeLinks:true}]]);
-  console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, and collapsible bulk actions without losing selection");
+  console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, collapsible bulk actions without losing selection, and Home objective details parity at 386 and 871 px");
 }

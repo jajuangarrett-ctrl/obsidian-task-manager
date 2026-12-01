@@ -2,6 +2,7 @@ import { Component, MarkdownRenderer, Notice, setIcon, TFolder } from "obsidian"
 import { canTransition, planningDay, statusLabel, validatePlanningDay, type TaskStatus } from "@fjg/task-core";
 import type FjgTaskManagerPlugin from "../main";
 import type { IndexedTask } from "./workspace-service";
+import { mountExpandedContent } from "./lazy-details";
 import { SubtaskEditModal } from "./subtask-modals";
 import { objectiveAreas } from "./area-model";
 import { localDateKey } from "./dashboard-date";
@@ -9,6 +10,12 @@ import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
 import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, type FocusList } from "./focus-home-model";
 
 type Pane = 0 | 1;
+interface ObjectiveDetailSections {
+  controls(parent: HTMLElement, task: IndexedTask, guard: () => void, reopen: () => void): void;
+  files(parent: HTMLElement, task: IndexedTask, disclosure: { initiallyOpen: boolean; onToggle: (open: boolean) => void }): void;
+  actions(parent: HTMLElement, task: IndexedTask): void;
+  updates(parent: HTMLElement, task: IndexedTask): void;
+}
 type SectionToolbar = { expanded: boolean; controls: string; toggle: () => boolean };
 type Draft = { title: string; notes: string; when: string; checklist: string; tags: string; destination: string };
 type Undo = { text: string; apply: () => Promise<unknown> };
@@ -40,7 +47,9 @@ export class FocusHome {
   private detailPath = "";
   private readingWide = false;
   private markdown?: Component;
-  constructor(private plugin: FjgTaskManagerPlugin, private redraw: () => void) {}
+  private readonly expandedFiles = new Set<string>();
+  private readonly expandedHistory = new Set<string>();
+  constructor(private plugin: FjgTaskManagerPlugin, private redraw: () => void, private objective: ObjectiveDetailSections) {}
 
   dispose(): void { this.markdown?.unload(); this.markdown=undefined; }
 
@@ -292,20 +301,21 @@ export class FocusHome {
         status.value=r.status;
         run(()=>updateStatus(task,target),status);
       });
+      const people = `People: ${(r.people || []).join(", ") || "None"}${r.agenda_selected ? " · On agendas" : ""}`;
+      if (done) {
+        if (r.people?.length || r.agenda_selected) tools.createSpan({ text: people, cls: "fjg-task-static-meta" });
+      } else {
+        button(tools, people, () => run(async () => {
+          taskNow(task); this.plugin.openPeoplePicker(id);
+        }), { label: `Choose People for ${r.title}` });
+      }
+      if (r.delegated_to) tools.createSpan({ text: `Delegated to ${r.delegated_to}`, cls: "fjg-task-static-meta" });
       if(!done){
         button(tools,"When",()=>{this.scheduleId=this.scheduleId===id?"":id;this.postpone=r.scheduled_for||"";jump(this.scheduleId?`focus-when-${pane}-${id}`:full?"focus-objective-detail":`focus-row-${pane}-${id}`);},{icon:"calendar-days"});
         button(tools,"Deadline",()=>this.plugin.openTaskDueDateModal(id));
         button(tools,"Add action",()=>this.plugin.openObjectiveActionModal(id));
       }
-      const observedPath=task.taskFile.path;
-      button(tools,"Chat with this objective",()=>this.plugin.openObjectiveChat(id,observedPath),{icon:"messages-square"});
-      button(tools,"Files",()=>this.plugin.openObjectiveWorkspace(id,true));
-      button(tools,"Updates",()=>run(()=>this.plugin.openTaskUpdates(id)));
-      const more=tools.createEl("details");more.createEl("summary",{text:"More"});
-      const other=more.createDiv({cls:"fjg-focus-more"});
-      button(other,"Rename",()=>this.plugin.openRenameTaskModal(id));
-      if(!done)button(other,"Move",()=>this.plugin.openTaskRelocationModal(id));
-      button(other,"Open note",()=>run(()=>this.plugin.openTask(id)));
+      this.objective.controls(detail, task, () => { taskNow(task); }, () => run(() => updateStatus(task, "restore")));
       if(this.scheduleId===id && !done){
         const date=detail.createDiv({cls:"fjg-focus-schedule"});
         const input=date.createEl("input",{type:"date",attr:{"aria-label":`Planning day for ${r.title}`,"data-focus-key":`focus-when-${pane}-${id}`}});input.value=this.postpone;
@@ -314,6 +324,31 @@ export class FocusHome {
         button(date,"Today",()=>changeDay(task,today));
         button(date,"Clear",()=>changeDay(task,""));
       }
+      const disclosureKey = JSON.stringify([pane, id]);
+      try {
+        this.objective.files(detail, task, {
+          initiallyOpen: this.expandedFiles.has(disclosureKey),
+          onToggle: (open) => { if (open) this.expandedFiles.add(disclosureKey); else this.expandedFiles.delete(disclosureKey); },
+        });
+      } catch (error) {
+        detail.createEl("p", { text: `Could not load objective files: ${error instanceof Error ? error.message : String(error)}` });
+      }
+      if (actions.length) this.objective.actions(detail, task);
+      const history = detail.createEl("details", { cls: "fjg-focus-history" });
+      history.createEl("summary", { text: "Updates" });
+      history.open = this.expandedHistory.has(disclosureKey);
+      history.addEventListener("toggle", () => {
+        if (!history.isConnected) return;
+        if (history.open) this.expandedHistory.add(disclosureKey);
+        else this.expandedHistory.delete(disclosureKey);
+      });
+      mountExpandedContent(history, () => {
+        if (task.updates.some(update => update.type !== "created")) this.objective.updates(history, task);
+        else {
+          history.createEl("p", { text: "No updates yet." });
+          button(history, "Open update log", () => run(async () => { taskNow(task); await this.plugin.openTaskUpdates(id); }));
+        }
+      });
     };
     for(const pane of [0,1] as const){
       if(pane===1 && (this.layout!=="split" || focusedTask)) continue;

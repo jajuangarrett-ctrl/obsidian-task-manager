@@ -51,7 +51,7 @@ export function renderObjectiveFilesDisclosure(
   const toggle = header.createEl("button", {
     cls: "fjg-objective-files-toggle",
     text: `Files · ${options.count}`,
-    attr: { type: "button", "aria-controls": regionId, "aria-expanded": "false" }
+    attr: { type: "button", "aria-label": `Files · ${options.count}`, "aria-controls": regionId, "aria-expanded": "false" }
   });
   renderObjectiveFileReviewActions(header, options.openReview, options.openChat);
   const list = region.createDiv({ cls: "fjg-objective-files-content", attr: { id: regionId } });

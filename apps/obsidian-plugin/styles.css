@@ -2536,8 +2536,42 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-detail { border: 1px solid var(--focus-rule); border-radius: 12px; padding: 11px 12px; margin: 0 2px 8px; overflow-wrap: anywhere; }
 .fjg-focus-detail p { color: var(--text-muted); margin-bottom: 8px; }
 .fjg-focus-detail .fjg-focus-action { display:flex; justify-content:flex-start; text-align:left; width:100%; background:transparent; box-shadow:none; }
-.fjg-focus-tools,.fjg-focus-schedule,.fjg-focus-more { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
-.fjg-focus-tools summary { display:flex; align-items:center; padding-inline:8px; cursor:pointer; color:var(--focus-accent); }
+.fjg-focus-tools,.fjg-focus-schedule { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.fjg-focus-home .fjg-focus-detail :is(.fjg-focus-tools,.fjg-task-controls,.fjg-objective-files,.fjg-focus-subtasks,.fjg-focus-history) button {
+  max-width:100%; height:auto !important; max-height:none; overflow-wrap:anywhere;
+}
+.fjg-focus-detail :is(.fjg-focus-tools,.fjg-task-controls,.fjg-objective-files,.fjg-focus-subtasks,.fjg-focus-history) button:not(.mod-cta):not(.fjg-objective-files-toggle),
+.fjg-focus-detail .fjg-task-more > summary {
+  color:var(--text-normal); background:var(--focus-paper);
+}
+.fjg-focus-detail :is(.fjg-focus-tools,.fjg-task-controls,.fjg-objective-files,.fjg-focus-subtasks,.fjg-focus-history) button:not(.mod-cta):not(.fjg-objective-files-toggle):hover,
+.fjg-focus-detail .fjg-task-more:is(:hover,[open]) > summary { background:var(--focus-tint); }
+.fjg-focus-home .fjg-focus-detail :is(.fjg-focus-tools,.fjg-task-controls,.fjg-objective-files,.fjg-focus-subtasks,.fjg-focus-history) button > span {
+  min-width:0; white-space:normal; overflow-wrap:anywhere;
+}
+.fjg-focus-detail .fjg-focus-history .fjg-update-preview-meta { text-wrap:wrap; }
+.fjg-focus-detail .fjg-focus-history .fjg-update-preview-text { white-space:pre-wrap; }
+/* Match the objective shortcuts without a popover that clips inside Home's scroller. */
+.fjg-focus-detail .fjg-task-controls { justify-content:flex-start; margin-block-start:6px; min-width:0; }
+.fjg-focus-detail .fjg-task-more { max-width:100%; }
+.fjg-focus-detail .fjg-task-more[open] { flex:1 0 100%; }
+.fjg-focus-detail .fjg-task-more > summary { width:max-content; }
+.fjg-focus-detail .fjg-task-more-menu {
+  position:static; margin-block-start:4px; min-width:0; box-shadow:none;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));
+}
+.fjg-focus-detail .fjg-task-more-menu button { justify-content:flex-start; height:auto; }
+.fjg-focus-detail .fjg-objective-files { margin-block-start:6px; }
+.fjg-focus-detail .fjg-objective-files-heading { justify-content:flex-start; gap:4px; }
+.fjg-focus-detail .fjg-objective-review-actions { gap:4px; }
+.fjg-focus-detail .fjg-focus-subtasks,
+.fjg-focus-detail .fjg-focus-history { border-top:1px solid var(--focus-rule); margin:0; padding:0; }
+.fjg-focus-detail :is(.fjg-focus-subtasks,.fjg-focus-history) summary {
+  cursor:pointer; padding-block:10px; color:var(--text-muted);
+}
+.fjg-focus-detail :is(.fjg-focus-subtasks,.fjg-focus-history) > summary { color:var(--focus-accent); }
+.fjg-focus-detail .fjg-subtask-line input[type=checkbox] { min-height:initial; }
+.fjg-focus-detail .fjg-update-preview { display:flex; height:auto; }
 .fjg-focus-tools button,.fjg-focus-schedule button { padding-inline:8px; }
 .fjg-focus-plus .fjg-focus-icon { color: inherit; }
 .fjg-focus-plus svg { width: 18px; height: 18px; }

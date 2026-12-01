@@ -28,19 +28,25 @@ const tasks=[
  ...Array.from({length:34},(_,i)=>make("Fixture row "+String(i).padStart(2,"0"),"do-first",{scheduled_for:day})),
  ...Array.from({length:29},(_,i)=>make("Coming row "+String(i).padStart(2,"0"),"do-soon",{scheduled_for:later})),
 ];
+const parityTask=tasks[3];
+parityTask.record.people=["Example colleague"];
+parityTask.record.agenda_selected=true;
+parityTask.relatedFiles=[{file:new TFile(parityTask.folderPath+"/Files/Synthetic briefing.md"),kind:"note"}];
+parityTask.updatesFile=new TFile(parityTask.folderPath+"/Updates.md");
+parityTask.updates=[{type:"update",actor:"Example author",timestamp:day+"T12:00:00Z",text:"Synthetic update for Home parity."}];
 const convertedParent=make("Synthetic parent objective with a long title spanning several lines when viewed in a narrow workspace pane","waiting");
 const convertedOriginal=make("Follow up regarding overdue payments and confirm the remaining balances with the accounting team before the next program review meeting","waiting",{converted_to:{parent_task_id:convertedParent.record.task_id,action_id:"converted-action"}});
 convertedParent.record.subtasks.push({id:"converted-action",source_task_id:convertedOriginal.record.task_id,title:"Check each outstanding balance and document the final reconciliation with the accounting team",status:"do-soon"});
 tasks.push(convertedOriginal,convertedParent);
 const duplicate=new Set();
 const get=id=>{if(duplicate.has(id))throw Error("Conflicting copies.");const t=tasks.find(t=>t.record.task_id===id);if(!t)throw Error("Not indexed");return t;};
-const app={workspace:{on:()=>()=>{}},vault:{getAllLoadedFiles:()=>[new TFolder(area)]}};
+const app={workspace:{on:()=>()=>{},getLeaf:()=>({openFile:async file=>record("open-related")(file.path)})},vault:{getAllLoadedFiles:()=>[new TFolder(area)]}};
 let saveGate;
 const holdSave=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});saveGate={promise,resolve,reject};};
 const gate=async()=>{if(saveGate){const pending=saveGate; await pending.promise;}};
 const finishSave=fail=>{const pending=saveGate; saveGate=undefined;if(fail)pending.reject(new Error("Fixture save failed"));else pending.resolve();};
 const service={
- list:()=>tasks,getById:get,objectiveFiles:()=>[],projectNames:()=>[],peopleNames:()=>[],refresh:async()=>{},
+ list:()=>tasks,getById:get,catalog:()=>[],objectiveFiles:id=>get(id).relatedFiles,subtaskFiles:()=>[],projectNames:()=>[],peopleNames:()=>[],refresh:async()=>{},
  async createTask(p) {const t=make(p.title,p.status,{scheduled_for:p.scheduledFor,subtasks:p.initialActions.map((title,i)=>({id:"a"+i,title,status:"do-soon"})),tags:p.tags},p.destination);tasks.unshift(t);window.fixtureEvents.push({action:"capture",p});return t;},
  async changePlanningDay(id,day,path,prior){
    const t=get(id); if(path!==t.taskFile.path||prior!==(t.record.scheduled_for||""))throw Error("Stale instance");
@@ -51,7 +57,9 @@ const service={
  async updateSubtask(id,a,patch){await gate();const r=get(id).record;const action=r.subtasks.find(x=>x.id===a);Object.assign(action,patch);action.completed=action.status==="completed";window.fixtureEvents.push({action:"save-action",patch,parentDue:r.due});},
 };
 const record=(name)=>(...args)=>window.fixtureEvents.push({action:name,args});
-const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox"},refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openTaskDueDateModal:(id)=>{const {record:r}=get(id);new TaskDueDateModal(app,r.title,r.due,async (due)=>{window.fixtureEvents.push({action:"save-deadline",old:r.due,due});r.due=due;view.render();}).open();},openObjectiveWorkspace:record("files"),openTaskUpdates:record("updates"),openRenameTaskModal:record("rename"),openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
+const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox"},refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openObjectiveFileReview:record("review"),openPeoplePicker:record("people"),
+ openTaskFileLocation:record("finder"),showTaskFileLocationInFileFocus:record("reveal"),copyTaskFolderPath:record("copy"),openUpdateModal:record("add-update"),
+ openTaskFileModal:record("add-file"),openDeleteObjectiveModal:record("delete-preview"),openArchiveTaskModal:record("complete-confirmation"),openTaskDueDateModal:(id)=>{const {record:r}=get(id);new TaskDueDateModal(app,r.title,r.due,async (due)=>{window.fixtureEvents.push({action:"save-deadline",old:r.due,due});r.due=due;view.render();}).open();},openObjectiveWorkspace:record("files"),openTaskUpdates:record("updates"),openRenameTaskModal:record("rename"),openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
   "02 Programs/Synthetic Program","02 Programs/Synthetic Program/Long Folder Name for Wrapping on Narrow Mobile Screens",
   "03 Areas/Synthetic reference"
 ],async (path)=>record("move")(path)).open(),openTask:record("open"),openObjectiveActionModal:record("add-action")};
