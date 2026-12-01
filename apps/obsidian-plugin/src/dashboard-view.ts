@@ -135,7 +135,7 @@ export class TaskDashboardView extends ItemView {
   private fitFocusViewport(): void {
     const root = this.contentEl;
     const vv = root.ownerDocument.defaultView?.visualViewport;
-    if (vv && this.mode === "home" && root.querySelector(".fjg-focus-home.is-capturing")) {
+    if (vv && this.mode === "home" && root.querySelector(".fjg-focus-home:is(.is-capturing,.is-searching)")) {
       root.style.setProperty("--focus-visible-height", `${Math.max(140, Math.floor(vv.height + vv.offsetTop - root.getBoundingClientRect().top))}px`);
     } else root.style.removeProperty("--focus-visible-height");
   }

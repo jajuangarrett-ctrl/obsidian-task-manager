@@ -5,3 +5,5 @@ Run `node scripts/qa/focus-home/run.mjs` from the repository with Playwright and
 This runs the real dashboard, Focus Home and production CSS with synthetic data, a mock Obsidian host, and local-only network access. Checks: Home/All routing, folded/landscape/portrait layouts, active-page preservation, Sidebar/Single, touch targets, inline checklist, planning date versus deadline, Undo, Quick Entry during constrained height, and long converted titles and action labels in folded, unfolded, narrow split, and desktop-width panes, plus collapse/reopen and selection retention for the bulk actions panel. It does not authenticate, modify a vault, or simulate real iOS hinge events and the native keyboard.
 
 Home parity is exercised at 386 and 871 px: People and agenda indicator, file tools, objective-scoped Review Files/View Review, attachment link, action management, update history, and confirmed More routes.
+
+Home search checks keyboard focus, no matches, a completed objective outside Today, an action-title match, folded and wide result layout, and Back/Escape restoration.

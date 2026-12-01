@@ -1,6 +1,6 @@
 import { describe,it,expect } from "vitest";
 import { createTaskRecord,parseTaskMarkdown,renderTaskMarkdown,validatePlanningDay } from "@fjg/task-core";
-import { focusGroups,addFocusDays } from "./focus-home-model";
+import { focusGroups,addFocusDays,searchFocusObjectives } from "./focus-home-model";
 import type { IndexedTask } from "./workspace-service";
 
 const anchor="2026-11-26";
@@ -59,4 +59,18 @@ it("offers past-due deadlines separately from today's deadlines, stale plans and
     make("Due today","do-soon",anchor),make("Stale plan","ongoing","","2026-11-24"),make("Finished","completed","2026-11-23")];
   expect(labels(tasks,"past-due")).toEqual(["Overdue hold","Overdue waiting"]);
   expect(focusGroups(tasks,"today",anchor,[])[0]).toMatchObject({label:"Past Due",tasks:[tasks[1],tasks[0]]});
+});
+
+
+it("searches the Home catalog by title, actions, people, and tags across statuses",()=>{
+  const exact=make("Café Launch","waiting");
+  const completed=make("Café Launch Checklist","completed");
+  const action=make("Program work","ongoing","","",{people:["Jamie"],tags:["outreach"],subtasks:[{title:"Café launch invite",status:"do-first"},{title:"Old hidden idea",status:"archived"}]});
+  const archive={...make("Café Launch Old","archived"),archived:true};
+  const converted=make("Café Launch Copy","waiting","","",{converted_to:{parent_task_id:"a",action_id:"b",converted_at:"now"}});
+  const records=[archive,action,completed,exact,exact,converted];
+  expect(searchFocusObjectives(records,"  CAFE  launch ")).toEqual([exact,completed,action]);
+  expect(searchFocusObjectives(records,"invite JAMIE outreach")).toEqual([action]);
+  expect(searchFocusObjectives(records,"hidden idea")).toEqual([]);
+  expect(searchFocusObjectives(records,"")).toEqual([]);
 });

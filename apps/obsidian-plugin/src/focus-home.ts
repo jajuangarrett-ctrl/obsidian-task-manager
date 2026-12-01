@@ -7,7 +7,7 @@ import { SubtaskEditModal } from "./subtask-modals";
 import { objectiveAreas } from "./area-model";
 import { localDateKey } from "./dashboard-date";
 import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
-import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, type FocusList } from "./focus-home-model";
+import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, searchFocusObjectives, type FocusList } from "./focus-home-model";
 
 type Pane = 0 | 1;
 interface ObjectiveDetailSections {
@@ -34,6 +34,7 @@ export class FocusHome {
   private readonly positions = new Map<string,number>();
   private picker: Pane | null = null;
   private search = "";
+  private objectiveSearch?: { query: string; result?: { id: string; path: string; wide: boolean } };
   private draft?: Draft;
   private drag?: Drag;
   private undo?: Undo;
@@ -69,7 +70,20 @@ export class FocusHome {
     shell.dataset.layout=this.layout;
     shell.dataset.activePane=String(this.activePane);
     const landscape=()=>!!shell.ownerDocument.defaultView?.matchMedia("(orientation: landscape)").matches && shell.clientWidth>=690;
+    const searchSession = this.objectiveSearch;
+    const closeSearch = () => {
+      this.objectiveSearch = undefined;
+      this.scheduleId = "";
+      this.positions.delete("objective-search");
+      jump("focus-search-button");
+    };
     const closeDetail=()=>{
+      if (searchSession?.result) {
+        searchSession.result = undefined;
+        this.scheduleId = "";
+        jump("focus-objective-search");
+        return;
+      }
       const id=this.detailId;
       this.detailId="";this.detailPath="";this.readingWide=false;this.scheduleId="";
       jump(`focus-row-0-${id}`);
@@ -132,12 +146,21 @@ export class FocusHome {
       jump(pane===0?"focus-primary-pick":"focus-secondary-pick");
     };
     const toolbar=shell.createDiv({cls:"fjg-focus-toolbar"});
-    button(toolbar,"Lists",()=>{this.picker=this.picker!==null?null:(this.detailId?0:this.activePane); this.search="";jump(this.picker!==null?"focus-jump":"focus-lists");},{icon:"panel-left",key:"focus-lists"});
+    button(toolbar,"Lists",()=>{this.objectiveSearch=undefined;this.picker=this.picker!==null?null:(this.detailId?0:this.activePane); this.search="";jump(this.picker!==null?"focus-jump":"focus-lists");},{icon:"panel-left",key:"focus-lists"});
     const layout=toolbar.createEl("select",{cls:"fjg-focus-layout",attr:{"aria-label":"Home layout","data-focus-key":"focus-layout"}});
     for(const [key,text] of [["split","Book Split"],["sidebar","Sidebar"],["single","Single Pane"]])layout.createEl("option",{value:key,text});
     layout.value=this.layout;layout.addEventListener("change",()=>{this.layout=layout.value as typeof this.layout;if(this.layout!=="split")this.activePane=0;this.picker=null;jump("focus-layout");});
     button(toolbar,"",()=>this.plugin.openLiveVoice(()=>JSON.stringify({mode:"home",focusList:this.lists[0],secondaryList:this.layout==="split"?this.lists[1]:undefined})),{label:"Talk to Vault",icon:"mic"});
     const trailing=toolbar.createDiv({cls:"fjg-focus-toolbar-end"});
+    const searchButton = button(trailing,"",()=>{
+      if (searchSession) { closeSearch(); return; }
+      this.objectiveSearch = { query: "" };
+      this.picker = null;
+      this.scheduleId = "";
+      jump("focus-objective-search");
+    }, { cls: "fjg-focus-search-button", label: "Search objectives", icon: "search", key: "focus-search-button" });
+    searchButton.title = "Search objectives";
+    searchButton.setAttribute("aria-expanded", String(!!searchSession));
     const add=button(trailing,"",()=>capture("",this.layout==="split"?this.activePane:0),{cls:"fjg-focus-plus",label:"Quick Entry",icon:"plus",key:"focus-add-0"});
     add.draggable=true;
     add.addEventListener("dragstart",ev=>{this.drag={type:"capture"};ev.dataTransfer?.setData("text/plain","New objective");if(ev.dataTransfer)ev.dataTransfer.effectAllowed="copy";});
@@ -223,10 +246,20 @@ export class FocusHome {
     const today=localDateKey();
     const pastDueCount=focusGroups(tasks,"past-due",today,areas)[0]?.tasks.length || 0;
     const body=shell.createDiv({cls:"fjg-focus-body"});
-    const focusedTask=tasks.find(t=>t.record.task_id===this.detailId && t.taskFile.path===this.detailPath && canUseFocusObjective(t));
-    if(this.detailId && !focusedTask){this.detailId="";this.detailPath="";this.readingWide=false;}
-    if(focusedTask){shell.addClass("has-objective-detail");shell.toggleClass("is-reading-wide",this.readingWide);}
-    const sidebar=body.createDiv({cls:"fjg-focus-sidebar"}); if(this.layout==="sidebar") listNav(sidebar,0,false);
+    const selection = searchSession ? searchSession.result : { id: this.detailId, path: this.detailPath, wide: this.readingWide };
+    const focusedTask = selection && tasks.find(t=>t.record.task_id===selection.id && t.taskFile.path===selection.path && canUseFocusObjective(t));
+    if (searchSession) {
+      if (!focusedTask) searchSession.result = undefined;
+      shell.addClass("is-objective-search");
+      if (!focusedTask) shell.addClass("is-searching");
+      shell.dataset.activePane = "0";
+    } else if (this.detailId && !focusedTask) {
+      this.detailId="";this.detailPath="";this.readingWide=false;
+    }
+    if(focusedTask){shell.addClass("has-objective-detail");shell.toggleClass("is-reading-wide",!!selection?.wide);}
+    if (!searchSession) {
+      const sidebar=body.createDiv({cls:"fjg-focus-sidebar"}); if(this.layout==="sidebar") listNav(sidebar,0,false);
+    }
     const updateStatus=async(task:IndexedTask,target:TaskStatus|"restore",refresh=true)=>{
       const r=task.record,id=r.task_id;
       const current=taskNow(task);
@@ -350,7 +383,47 @@ export class FocusHome {
         }
       });
     };
-    for(const pane of [0,1] as const){
+    if (searchSession) {
+      const part = body.createEl("section", { cls: "fjg-focus-pane is-pane-0 fjg-focus-search", attr: { "aria-label": "Objective search" } });
+      const head = part.createDiv({ cls: "fjg-focus-search-head" });
+      const field = head.createEl("input", { type: "search", placeholder: "Search objectives…",
+        attr: { "aria-label": "Search objectives", "data-focus-key": "focus-objective-search", autocapitalize: "none", autocomplete: "off" } });
+      button(head, "Cancel", closeSearch);
+      field.value = searchSession.query;
+      const scroll = part.createDiv({ cls: "fjg-focus-scroll", attr: { "data-focus-scroll": "objective-search" } });
+      const summary = scroll.createEl("p", { cls: "fjg-focus-search-summary", attr: { role: "status" } });
+      const results = scroll.createDiv();
+      const renderResults = () => {
+        results.empty();
+        const found = searchFocusObjectives(tasks, searchSession.query);
+        summary.textContent = !searchSession.query.trim() ? "Search by objective, action, person, or tag."
+          : !found.length ? "No matching objectives."
+          : found.length > 100 ? `Showing 100 of ${found.length} matches. Keep typing to narrow the results.`
+          : `${found.length} ${found.length === 1 ? "match" : "matches"}`;
+        for (const task of found.slice(0, 100)) {
+          const selected = searchSession.result?.id === task.record.task_id;
+          const row = results.createDiv({ cls: `fjg-focus-row${selected ? " is-open" : ""}` });
+          const name = button(row, task.record.title, () => run(async () => {
+            taskNow(task);
+            this.scheduleId = "";
+            searchSession.result = { id: task.record.task_id, path: task.taskFile.path, wide: false };
+            this.positions.delete("search-detail:" + task.record.task_id);
+            jump("focus-objective-detail");
+          }), { cls: "fjg-focus-title", pressed: selected });
+          name.createEl("small", { text: statusLabel(task.record.status) + (task.record.due ? ` · Due ${task.record.due}` : ""), cls: "fjg-focus-meta" });
+        }
+      };
+      field.addEventListener("input", () => {
+        searchSession.query = field.value;
+        renderResults();
+        scroll.scrollTop = 0;
+      });
+      field.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); results.querySelector("button")?.click(); }
+      });
+      renderResults();
+      scroll.scrollTop = this.positions.get("objective-search") || 0;
+    } else for(const pane of [0,1] as const){
       if(pane===1 && (this.layout!=="split" || focusedTask)) continue;
       const list=this.lists[pane], scrollerKey=pane+":"+list;
       const part=body.createEl("section",{cls:`fjg-focus-pane is-pane-${pane}`,attr:{"aria-label":pane===0?"Primary focus list":"Secondary focus list"}});
@@ -424,11 +497,13 @@ export class FocusHome {
       const r=focusedTask.record,id=r.task_id;
       const detail=body.createEl("section",{cls:"fjg-focus-reading",attr:{"aria-label":"Selected objective"}});
       const bar=detail.createDiv({cls:"fjg-focus-reading-header"});
-      button(bar,"Back",closeDetail,{icon:"chevron-left",label:"Back to lists"});
-      button(bar,this.readingWide?"Restore layout":"Full Width",()=>{
-        this.readingWide=!this.readingWide;jump("focus-reading-width");
-      },{cls:"fjg-focus-reading-width",icon:this.readingWide?"minimize-2":"maximize-2",key:"focus-reading-width"});
-      const key="detail:"+id;
+      button(bar,"Back",closeDetail,{icon:"chevron-left",label:searchSession?"Back to search results":"Back to lists"});
+      button(bar,selection?.wide?"Restore layout":"Full Width",()=>{
+        if (searchSession?.result) searchSession.result.wide = !searchSession.result.wide;
+        else this.readingWide = !this.readingWide;
+        jump("focus-reading-width");
+      },{cls:"fjg-focus-reading-width",icon:selection?.wide?"minimize-2":"maximize-2",key:"focus-reading-width"});
+      const key=(searchSession?"search-detail:":"detail:")+id;
       const scroll=detail.createDiv({cls:"fjg-focus-scroll",attr:{"data-focus-scroll":key}});
       scroll.createEl("h2",{text:r.title,attr:{tabindex:"-1","data-focus-key":"focus-objective-detail"}});
       const meta=[statusLabel(r.status),r.scheduled_for&&`Planned ${r.scheduled_for}`,r.due&&`Due ${r.due}`].filter(Boolean);
@@ -438,10 +513,13 @@ export class FocusHome {
     }
     shell.addEventListener("keydown",event=>{
       if(event.key==="Escape" && this.scheduleId){this.scheduleId="";this.redraw();}
+      else if(event.key==="Escape" && searchSession){
+        event.preventDefault(); if (focusedTask) closeDetail(); else closeSearch(); return;
+      }
       else if(event.key==="Escape" && focusedTask && !isTextInput(shell.ownerDocument.activeElement) && shell.ownerDocument.activeElement?.tagName!=="SELECT"){closeDetail();}
       if(shell.ownerDocument.activeElement?.tagName==="SELECT")return;
       if((event.key==="/" || (event.key==="k"&&(event.metaKey||event.ctrlKey)))&&!isTextInput(shell.ownerDocument.activeElement)){
-        event.preventDefault();event.stopPropagation();this.picker=0;this.search="";jump("focus-jump");
+        event.preventDefault();event.stopPropagation();this.objectiveSearch=undefined;this.picker=0;this.search="";jump("focus-jump");
       }
     });
     this.restore(shell);

@@ -2685,3 +2685,17 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-toolbar .fjg-focus-sections-toggle { width:44px; height:44px; padding:0; border:0; background:transparent; box-shadow:none; color:var(--text-muted); }
 .fjg-focus-toolbar .fjg-focus-sections-toggle .fjg-focus-icon { color:inherit; }
 .fjg-focus-toolbar .fjg-focus-sections-toggle:is([aria-expanded="true"],:hover,:focus-visible) { color:var(--focus-accent); background:var(--focus-tint); }
+
+/* Search replaces the lists only while open; leave the Home toolbar compact. */
+.fjg-focus-toolbar .fjg-focus-search-button { width:44px; height:44px; padding:0; }
+.fjg-focus-toolbar .fjg-focus-search-button:is([aria-expanded="true"],:hover,:focus-visible) { background:var(--focus-tint); }
+.fjg-focus-home.is-objective-search:not(.has-objective-detail) .fjg-focus-body,
+.fjg-focus-home.is-objective-search[data-layout="sidebar"] .fjg-focus-body { grid-template-columns:minmax(0,1fr); }
+.fjg-focus-search-head { display:flex; align-items:center; gap:8px; padding:8px 13px; }
+.fjg-focus-search-head input[type=search] {
+  flex:1; min-width:0; padding-inline:10px; color:var(--text-normal);
+  background:var(--focus-paper); border:1px solid var(--focus-rule);
+}
+.fjg-focus-search-head button { background:var(--focus-paper); color:var(--focus-accent); }
+.fjg-focus-home .fjg-focus-search-summary { padding:8px 0; color:var(--text-muted); }
+.fjg-focus-home .fjg-focus-search .fjg-focus-row { grid-template-columns:minmax(0,1fr); padding-inline:10px; }

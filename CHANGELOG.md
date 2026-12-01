@@ -1,3 +1,7 @@
+## 0.30.42
+
+- Add a Search objectives button to Home. Find objectives across Home lists by title, action, person, or tag, then open the objective and its existing tools without leaving Home. Go back to the results or close search to return to your lists.
+
 ## 0.30.41
 
 - Bring the objective tools to Home in both the folded row and the split detail: People and the agenda indicator, File Focus reveal, copy path, Update, related files, objective chat, Review Files, and View Review.

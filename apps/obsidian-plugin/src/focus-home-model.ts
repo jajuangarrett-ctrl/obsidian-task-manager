@@ -19,6 +19,32 @@ export const canUseFocusObjective = (t: IndexedTask) => !t.archived && !t.record
   && t.record.status !== "archived" && !isConvertedOriginal(t.record);
 export const canScheduleFocusObjective = (t: IndexedTask) => canUseFocusObjective(t) && t.record.status !== "completed";
 
+const searchText = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+
+/** Search across Home lists, not just the currently visible date or status. */
+export function searchFocusObjectives(tasks: readonly IndexedTask[], query: string): IndexedTask[] {
+  const phrase = searchText(query.trim()).replace(/\s+/g, " ");
+  if (!phrase) return [];
+  const words = phrase.split(" ");
+  const seen = new Set<string>();
+  const matches: Array<{task: IndexedTask; rank: number}> = [];
+  for (const task of tasks) {
+    if (!canUseFocusObjective(task) || seen.has(task.record.task_id)) continue;
+    seen.add(task.record.task_id);
+    const { title, project, people, tags, subtasks } = task.record;
+    const name = searchText(title);
+    const haystack = searchText([title, project, ...(people ?? []), ...tags,
+      ...subtasks.filter(action => action.status !== "archived").map(action => action.title)].join(" "));
+    if (words.every(word => haystack.includes(word))) matches.push({
+      task, rank: name === phrase ? 0 : name.startsWith(phrase) ? 1 : name.includes(phrase) ? 2 : words.every(word => name.includes(word)) ? 3 : 4,
+    });
+  }
+  return matches.sort((a,b) => a.rank - b.rank
+    || Number(a.task.record.status === "completed") - Number(b.task.record.status === "completed")
+    || a.task.record.title.localeCompare(b.task.record.title)
+    || a.task.record.task_id.localeCompare(b.task.record.task_id)).map(match => match.task);
+}
+
 export function focusDayLabel(day: string): string {
   return new Date(day + "T12:00:00").toLocaleDateString(undefined, {weekday:"short",month:"short",day:"numeric",...(day.slice(0,4)!==String(new Date().getFullYear())?{year:"numeric"}:{})});
 }
