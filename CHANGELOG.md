@@ -1,3 +1,8 @@
+## 0.30.40
+
+- Edit individual actions from the Home checklist and see their due dates there. Action dates do not change the parent objective deadline.
+- Save a replacement action due date or objective deadline directly, without first clearing the old date.
+
 ## 0.30.39
 
 - Add **Waiting** to the Home focus lists. It shows objectives with the Waiting status, whether scheduled or not, without changing Today, Past Due, or Someday.

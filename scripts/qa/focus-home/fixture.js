@@ -1,7 +1,7 @@
 import { ObjectiveSelection } from "../../../apps/obsidian-plugin/src/objective-selection.ts";
 
 import { DeleteObjectiveModal } from "../../../apps/obsidian-plugin/src/delete-objective-modal.ts";
-import { TaskRelocationModal } from "../../../apps/obsidian-plugin/src/modals.ts";
+import { TaskRelocationModal, TaskDueDateModal } from "../../../apps/obsidian-plugin/src/modals.ts";
 import { TFile, TFolder } from "obsidian";
 import { TaskDashboardView } from "../../../apps/obsidian-plugin/src/dashboard-view.ts";
 import { localDateKey } from "../../../apps/obsidian-plugin/src/dashboard-date.ts";
@@ -19,7 +19,7 @@ const tasks=[
  make("Coordinate Three Temporary Counselor Offices During the Campus Renovation Across All Service Locations","waiting",{due:addFocusDays(day,-2)}),
  make("Prepare the Annual Enrollment and Outreach Report Across All Programs and Campus Locations","on-hold",{due:addFocusDays(day,-1)}),
  make("Completed overdue fixture","completed",{due:addFocusDays(day,-1)}),
- make("Confirm advisor coverage","do-first",{due:day,subtasks:[{id:"a",title:"Check draft schedule",status:"do-soon",completed:false}]}),
+ make("Confirm advisor coverage","do-first",{due:day,subtasks:[{id:"a",title:"Check draft schedule",status:"do-soon",due:tomorrow,completed:false}]}),
  make("Prepare workshop agenda","do-soon",{scheduled_for:tomorrow,due:later},area),
  make("A historical completed objective","completed"),
  make("Inbox draft","inbox"),
@@ -48,10 +48,10 @@ const service={
    window.fixtureEvents.push({action:"plan",id,day,due:t.record.due}); return {...t};
  },
  async changeStatus(id,status){await gate();const t=get(id);const before=t.record.status; t.record={...t.record,status:status==="restore"?t.record.completed_from_status||"inbox":status,completed_from_status:before,updated_at:new Date().toISOString()};return {...t};},
- async updateSubtask(id,a,{status}){await gate();const r=get(id).record;const action=r.subtasks.find(x=>x.id===a);action.status=status;action.completed=status==="completed";},
+ async updateSubtask(id,a,patch){await gate();const r=get(id).record;const action=r.subtasks.find(x=>x.id===a);Object.assign(action,patch);action.completed=action.status==="completed";window.fixtureEvents.push({action:"save-action",patch,parentDue:r.due});},
 };
 const record=(name)=>(...args)=>window.fixtureEvents.push({action:name,args});
-const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox"},refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openTaskDueDateModal:record("deadline"),openObjectiveWorkspace:record("files"),openTaskUpdates:record("updates"),openRenameTaskModal:record("rename"),openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
+const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox"},refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openTaskDueDateModal:(id)=>{const {record:r}=get(id);new TaskDueDateModal(app,r.title,r.due,async (due)=>{window.fixtureEvents.push({action:"save-deadline",old:r.due,due});r.due=due;view.render();}).open();},openObjectiveWorkspace:record("files"),openTaskUpdates:record("updates"),openRenameTaskModal:record("rename"),openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
   "02 Programs/Synthetic Program","02 Programs/Synthetic Program/Long Folder Name for Wrapping on Narrow Mobile Screens",
   "03 Areas/Synthetic reference"
 ],async (path)=>record("move")(path)).open(),openTask:record("open"),openObjectiveActionModal:record("add-action")};
@@ -62,5 +62,5 @@ const openDelete=(blocked=false)=>new DeleteObjectiveModal(app,{
   actions:[],externalFiles:[],incoming:["Other note.md"],linkWarnings:[{source:"Other note.md",target:"Vault/Synthetic/Attachment.md",attachment:true}],
   blockers:blocked?["Contains another objective"]:[],fingerprint:"synthetic"
 },async confirmation=>record("trash-preview")(confirmation)).open();
-window.focusFixture={convertedTitle:convertedOriginal.record.title,openDelete,day,tomorrow,later,holdSave,finishSave,rerender:()=>view.render(),duplicate:()=>duplicate.add(tasks.find(t=>t.record.title==="Confirm advisor coverage").record.task_id)};
+window.focusFixture={openDeadline:()=>plugin.openTaskDueDateModal(get("obj_4").record.task_id),convertedTitle:convertedOriginal.record.title,openDelete,day,tomorrow,later,holdSave,finishSave,rerender:()=>view.render(),duplicate:()=>duplicate.add(tasks.find(t=>t.record.title==="Confirm advisor coverage").record.task_id)};
 view.onOpen().then(()=>{document.body.dataset.fixtureReady="true";}).catch(e=>{document.body.dataset.fixtureError=String(e);throw e;});

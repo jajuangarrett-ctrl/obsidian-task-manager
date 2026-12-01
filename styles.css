@@ -2542,6 +2542,10 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-plus .fjg-focus-icon { color: inherit; }
 .fjg-focus-plus svg { width: 18px; height: 18px; }
 .fjg-focus-checklist { margin-block: 0 12px; }
+.fjg-focus-action-row { display:flex; align-items:center; min-width:0; }
+.fjg-focus-action-row .fjg-focus-action { flex:1; width:auto; min-width:0; overflow-wrap:anywhere; }
+.fjg-focus-action-due { display:block; color:var(--text-muted); }
+.fjg-focus-action-row .fjg-focus-action-edit { flex:0 0 44px; padding:0; background:transparent; box-shadow:none; color:var(--text-muted); }
 .fjg-focus-picker,.fjg-focus-capture,.fjg-focus-sidebar { min-height:0; overflow:auto; overscroll-behavior:contain; }
 .fjg-focus-picker { padding: 4px 16px max(14px, env(safe-area-inset-bottom)); }
 .fjg-focus-picker h2 { margin: 10px 0; }

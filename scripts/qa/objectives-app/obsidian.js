@@ -88,6 +88,19 @@ export class Setting {
   }
   setName(name) { this.name=name; return this; }
   setDesc(desc) { this.row.createDiv({text:desc}); return this; }
+  addField(tag, setup) {
+    const el=this.row.createEl(tag,{attr:{"aria-label":this.name}});
+    setup({
+      inputEl:el,
+      addOption(value,label){const option=el.createEl("option",{text:label});option.value=value;return this;},
+      setValue(value){el.value=value;return this;},
+      onChange(handler){el.addEventListener(tag==="select"?"change":"input",()=>handler(el.value));return this;}
+    });
+    return this;
+  }
+  addText(setup) { return this.addField("input", setup); }
+  addTextArea(setup) { return this.addField("textarea", setup); }
+  addDropdown(setup) { return this.addField("select", setup); }
   addToggle(setup) {
     const el=this.row.createEl("input",{type:"checkbox",attr:{"aria-label":this.name}});
     setup({onChange(handler){el.addEventListener("change",()=>handler(el.checked));return this;}});

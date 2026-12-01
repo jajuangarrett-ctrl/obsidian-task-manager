@@ -2,10 +2,11 @@ import { Component, MarkdownRenderer, Notice, setIcon, TFolder } from "obsidian"
 import { canTransition, planningDay, statusLabel, validatePlanningDay, type TaskStatus } from "@fjg/task-core";
 import type FjgTaskManagerPlugin from "../main";
 import type { IndexedTask } from "./workspace-service";
+import { SubtaskEditModal } from "./subtask-modals";
 import { objectiveAreas } from "./area-model";
 import { localDateKey } from "./dashboard-date";
 import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
-import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusGroups, type FocusList } from "./focus-home-model";
+import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, type FocusList } from "./focus-home-model";
 
 type Pane = 0 | 1;
 type SectionToolbar = { expanded: boolean; controls: string; toggle: () => boolean };
@@ -94,6 +95,7 @@ export class FocusHome {
       const pending=this.pendingCheck?.key===key?this.pendingCheck:undefined;
       if(pending)draw(pending.checked,true);
       else el.disabled=!!opts.disabled;
+      return el;
     };
     const jump=(key:string)=>{this.restoreKey=key;this.redraw();};
     const run=(action:()=>Promise<unknown>,from?:HTMLButtonElement|HTMLInputElement|HTMLSelectElement)=>void this.run(action,from);
@@ -236,11 +238,37 @@ export class FocusHome {
         const checklist=detail.createDiv({cls:"fjg-focus-checklist"});
         checklist.createEl(full?"h3":"h4",{text:"Checklist"});
         for(const action of actions){
-          checkButton(checklist,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
+          const row=checklist.createDiv({cls:"fjg-focus-action-row"});
+          const check=checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
             const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
             if(!fresh||fresh.status!==action.status||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
             await this.plugin.workspaceService.updateSubtask(id,action.id,{status:action.completed?"do-soon":"completed"});
           },{checklist:true,disabled:done});
+          const actionDay=planningDay(action.due);
+          if(actionDay)check.lastElementChild?.createEl("small",{text:`Due ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
+          if(!done)button(row,"",()=>run(async()=>{
+            const readAction=()=>{
+              const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
+              if(!fresh||fresh.status==="archived"||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
+              return fresh;
+            };
+            const selected={...readAction()};
+            const {title,due,notes,status}=selected;
+            new SubtaskEditModal(this.plugin.app,selected,async(nextTitle,nextDue,nextNotes,nextStatus)=>{
+              const fresh=readAction();
+              const before={title,due,notes,status};
+              const next={title:nextTitle,due:nextDue,notes:nextNotes,status:nextStatus};
+              const patch: Partial<typeof next> = {};
+              const copyChange=<K extends keyof typeof next>(key:K)=>{
+                if(next[key]===(before[key]??""))return;
+                if(fresh[key]!==before[key])throw new Error("This action changed while you were editing. Reopen it before saving.");
+                patch[key]=next[key];
+              };
+              (Object.keys(next) as (keyof typeof next)[]).forEach(copyChange);
+              if(Object.keys(patch).length)await this.plugin.workspaceService.updateSubtask(id,action.id,patch);
+              this.plugin.refreshDashboard();
+            }).open();
+          }),{cls:"fjg-focus-action-edit",icon:"pencil",label:`Edit action ${action.title}`});
         }
       }
       if(full && task.notes.trim()){

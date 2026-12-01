@@ -32,21 +32,23 @@ export class SubtaskEditModal extends Modal {
         }
       });
     }
-    let title = this.sub?.title || "", due = this.sub?.due || "", notes = this.sub?.notes || "";
+    let title = this.sub?.title || "", notes = this.sub?.notes || "";
+    let dueInput!: HTMLInputElement;
     let status = this.sub?.status || "do-soon";
     new Setting(this.contentEl).setName("Title").addText((text) => { text.inputEl.setAttribute("autocapitalize", "none"); text.setValue(title).onChange((value) => title = value); });
     new Setting(this.contentEl).setName("Status").addDropdown((select) => {
       for (const value of TASK_STATUSES.filter((item) => item !== "archived")) select.addOption(value, statusLabel(value));
       select.setValue(status).onChange((value) => status = value as typeof status);
     });
-    new Setting(this.contentEl).setName("Due date").addText((text) => { text.inputEl.type = "date"; text.setValue(due).onChange((value) => due = value); });
+    new Setting(this.contentEl).setName("Due date").addText((text) => { dueInput = text.inputEl; dueInput.type = "date"; dueInput.setAttribute("aria-label", "Action due date"); text.setValue(this.sub?.due || ""); });
     new Setting(this.contentEl).setName("Notes").addTextArea((text) => { text.inputEl.rows = 5; text.inputEl.setAttribute("autocapitalize", "none"); text.setValue(notes).onChange((value) => notes = value); });
     const saveAction = async (): Promise<boolean> => {
       if (this.saving || this.closed) return false;
       if (this.captureService && !parentId) throw new Error("Choose a parent objective.");
       if (!title.trim()) throw new Error("Enter an action title.");
+      if (!dueInput.checkValidity()) { dueInput.reportValidity(); return false; }
       this.saving = true;
-      try { await this.save(title, due, notes, status, parentId || undefined); this.close(); return true; }
+      try { await this.save(title, dueInput.value, notes, status, parentId || undefined); this.close(); return true; }
       finally { this.saving = false; }
     };
     this.voice = new CaptureVoice(this.contentEl, this.app, "Action within an objective", {

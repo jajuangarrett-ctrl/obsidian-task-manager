@@ -74,16 +74,15 @@ export class ArchiveTaskModal extends Modal {
 }
 
 export class TaskDueDateModal extends Modal {
-  private value: string;
+  private saving = false;
 
   constructor(
     app: App,
     private readonly taskTitle: string,
-    currentDueDate: string,
+    private readonly currentDueDate: string,
     private readonly submit: (dueDate: string) => Promise<void>
   ) {
     super(app);
-    this.value = currentDueDate;
   }
 
   onOpen(): void {
@@ -94,52 +93,45 @@ export class TaskDueDateModal extends Modal {
       cls: "fjg-task-due-date-intro"
     });
 
-    let input: HTMLInputElement | null = null;
+    let input!: HTMLInputElement;
     new Setting(this.contentEl)
       .setName("Due date")
       .addText((text) => {
         input = text.inputEl;
         text.inputEl.type = "date";
-        text.inputEl.value = this.value;
+        text.inputEl.value = this.currentDueDate;
         text.inputEl.setAttribute("aria-label", `Due date for ${this.taskTitle}`);
-        text.onChange((value) => this.value = value);
       });
 
+    const persist = async (clear = false): Promise<void> => {
+      if (this.saving) return;
+      if (!clear && !input.checkValidity()) {
+        input.reportValidity();
+        return;
+      }
+      this.saving = true;
+      const controls = this.contentEl.querySelectorAll<HTMLButtonElement>("button");
+      controls.forEach(button => button.disabled = true);
+      try {
+        // iOS can show the new native date before Obsidian's text change callback fires.
+        await this.submit(clear ? "" : input.value);
+        this.close();
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error), 8000);
+      } finally {
+        this.saving = false;
+        controls.forEach(button => button.disabled = false);
+      }
+    };
     const actions = new Setting(this.contentEl)
       .addButton((button) => button
-        .setButtonText("Cancel")
-        .onClick(() => this.close()));
-    if (this.value) {
+        .setButtonText("Cancel").onClick(() => this.close()));
+    if (this.currentDueDate) {
       actions.addButton((button) => button
-        .setButtonText("Clear due date")
-        .setWarning()
-        .onClick(async () => {
-          button.setDisabled(true);
-          try {
-            await this.submit("");
-            this.close();
-          } catch (error) {
-            new Notice(error instanceof Error ? error.message : String(error), 8000);
-          } finally {
-            button.setDisabled(false);
-          }
-        }));
+        .setButtonText("Clear due date").setWarning().onClick(() => persist(true)));
     }
     actions.addButton((button) => button
-      .setButtonText("Save")
-      .setCta()
-      .onClick(async () => {
-        button.setDisabled(true);
-        try {
-          await this.submit(this.value);
-          this.close();
-        } catch (error) {
-          new Notice(error instanceof Error ? error.message : String(error), 8000);
-        } finally {
-          button.setDisabled(false);
-        }
-      }));
-    window.setTimeout(() => input?.focus(), 0);
+      .setButtonText("Save").setCta().onClick(() => persist()));
   }
 
   onClose(): void {

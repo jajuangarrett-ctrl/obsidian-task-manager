@@ -113,7 +113,37 @@ async function runScenarios(page, out) {
   assert.ok(plusBox.width>=44 && plusBox.height>=44);
   assert.equal(await quickPlus.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
   assert.ok((await pane1.getByRole("heading",{name:"Checklist"}).boundingBox()).y < (await pane1.getByText("Synthetic objective summary.",{exact:true}).boundingBox()).y);
-  const checklist= pane1.getByRole("button",{name:"Check draft schedule"});
+  const edit=pane1.getByRole("button",{name:"Edit action Check draft schedule",exact:true});
+  const editBox=await edit.boundingBox();
+  assert.ok(editBox.width>=44 && editBox.height>=44,"Editing has its own mobile touch target");
+  const {day:fixtureDay,tomorrow:fixtureTomorrow,later:fixtureLater}=await page.evaluate(()=>window.focusFixture);
+  await edit.tap();
+  const actionDialog=page.getByRole("dialog",{name:"Edit action"});
+  const actionDate=actionDialog.getByLabel("Action due date");
+  assert.equal(await actionDate.inputValue(),fixtureTomorrow);
+  await actionDate.evaluate((el,next)=>{el.value=next;},fixtureLater);
+  await actionDialog.getByRole("button",{name:"Save action",exact:true}).tap();
+  await actionDialog.waitFor({state:"hidden"});
+  assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action")),
+    [{action:"save-action",patch:{due:fixtureLater},parentDue:fixtureDay}],"One save replaces the action date without touching the parent deadline or status");
+  assert.ok(await pane1.locator(".fjg-focus-action-due").isVisible(),"Home shows the saved action date");
+  await edit.tap();
+  assert.equal(await actionDate.inputValue(),fixtureLater,"The replacement persists when reopening the action editor");
+  await actionDialog.getByRole("button",{name:"Cancel",exact:true}).tap();
+  await page.evaluate(()=>window.focusFixture.openDeadline());
+  const deadline=page.getByRole("dialog",{name:"Due date: Confirm advisor coverage"});
+  const deadlineInput=deadline.getByLabel("Due date for Confirm advisor coverage");
+  assert.equal(await deadlineInput.inputValue(),fixtureDay);
+  await deadlineInput.evaluate((el,next)=>{el.value=next;},fixtureTomorrow);
+  await deadline.getByRole("button",{name:"Save",exact:true}).tap();
+  await deadline.waitFor({state:"hidden"});
+  assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-deadline")),
+    [{action:"save-deadline",old:fixtureDay,due:fixtureTomorrow}],"One save replaces the objective deadline as well");
+  await page.evaluate(()=>window.focusFixture.openDeadline());
+  await deadlineInput.evaluate((el,next)=>{el.value=next;},fixtureDay);
+  await deadline.getByRole("button",{name:"Save",exact:true}).tap();
+  await deadline.waitFor({state:"hidden"});
+  const checklist= pane1.getByRole("button",{name:/^Check draft schedule/});
   await page.evaluate(()=>window.focusFixture.holdSave());
   await checklist.tap();
   assert.equal(await checklist.getAttribute("aria-pressed"),"true","Checklist reacts before saving finishes");
@@ -163,7 +193,7 @@ async function runScenarios(page, out) {
     "obj_4","08 Tasks/Inbox/Files/Confirm advisor coverage/task.md"
   ]);
   await reading.getByText(/Synthetic objective summary/).waitFor();
-  await reading.getByRole("button",{name:"Check draft schedule"}).waitFor();
+  await reading.getByRole("button",{name:/^Check draft schedule/}).waitFor();
   assert.ok((await reading.getByRole("heading",{name:"Checklist",exact:true}).boundingBox()).y <
     (await reading.getByRole("heading",{name:"Objective notes",exact:true}).boundingBox()).y);
 
@@ -439,5 +469,5 @@ async function runScenarios(page, out) {
   assert.equal(await trash.count(),0);
   await deletion.getByRole("button",{name:"Close"}).click();
   assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="trash-preview").map(e=>e.args)),[[{acknowledgeLinks:true}]]);
-  console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, and collapsible bulk actions without losing selection");
+  console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, and collapsible bulk actions without losing selection");
 }
