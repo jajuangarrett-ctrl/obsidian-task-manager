@@ -74,3 +74,27 @@ it("searches the Home catalog by title, actions, people, and tags across statuse
   expect(searchFocusObjectives(records,"hidden idea")).toEqual([]);
   expect(searchFocusObjectives(records,"")).toEqual([]);
 });
+
+it("lists each open action on its own deadline without moving or duplicating its objective",()=>{
+  const action=(id:string,due:string,status="do-soon",completed=false)=>({id,title:id,due,status,completed});
+  const parent=make("Coverage","waiting","2026-12-04","",{subtasks:[
+    action("Pod follow-up","2026-12-03"),action("Tomorrow","2026-11-27"),
+    action("Today",anchor),action("Overdue","2026-11-25"),action("No deadline",""),
+    action("Archived","2026-12-03","archived"),action("Completed by status","2026-12-03","completed"),
+    action("Completed by checklist","2026-12-03","do-soon",true),
+  ]});
+  const done=make("Done","completed","","",{subtasks:[action("Closed parent","2026-12-03")]});
+  const archive={...make("Archive","waiting","","",{subtasks:[action("Archived parent","2026-12-03")]}),archived:true};
+  const taskList=[parent,done,archive,parent];
+  const groups=(list:Parameters<typeof focusGroups>[1])=>focusGroups(taskList,list,anchor,[]);
+  const upcoming=groups("upcoming");
+  expect(upcoming.map(g=>[g.key,g.tasks.map(x=>x.record.title),g.actions.map(x=>x.action.title)])).toEqual([
+    ["2026-11-27",[],["Tomorrow"]],["2026-12-03",[],["Pod follow-up"]],["2026-12-04",["Coverage"],[]],
+  ]);
+  expect(groups("today").map(g=>g.actions.map(a=>a.action.title))).toEqual([["Overdue"],["Today"]]);
+  expect(groups("past-due")[0].actions.map(a=>a.action.title)).toEqual(["Overdue"]);
+  expect(groups("waiting")[0].actions).toEqual([]);
+  parent.record.subtasks[0].due="2026-12-04";
+  expect(groups("upcoming").find(g=>g.key==="2026-12-03")).toBeUndefined();
+  expect(groups("upcoming").find(g=>g.key==="2026-12-04")?.actions[0].action.title).toBe("Pod follow-up");
+});

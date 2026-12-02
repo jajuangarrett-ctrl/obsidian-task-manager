@@ -546,5 +546,34 @@ async function runScenarios(page, out) {
   assert.equal(await trash.count(),0);
   await deletion.getByRole("button",{name:"Close"}).click();
   assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="trash-preview").map(e=>e.args)),[[{acknowledgeLinks:true}]]);
-  console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, collapsible bulk actions without losing selection, and Home objective details parity, and objective search at 386 and 871 px");
+  // Reproduce the reported pattern in a fresh Home session: the action is due before its parent.
+  await page.setViewportSize({width:871,height:669});
+  await page.reload();
+  const groupOf=card=>card.locator("..");
+  const actionCard=pane2.locator(".fjg-focus-dated-action").filter({hasText:"Follow up on the pod"});
+  const parentLink=actionCard.getByRole("button",{name:"Action in Synthetic coverage objective",exact:true});
+  await parentLink.waitFor();
+  const dateLabel=offset=>page.evaluate(n=>{
+    const d=new Date(window.focusFixture.day+"T12:00:00");
+    d.setDate(d.getDate()+n);
+    return d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"});
+  },offset);
+  assert.equal(await groupOf(actionCard).getByRole("heading", {level:3}).textContent(),await dateLabel(4));
+  const parentRow=pane2.locator(".fjg-focus-row").filter({hasText:"Synthetic coverage objective"});
+  assert.equal(await groupOf(parentRow).getByRole("heading", {level:3}).textContent(),await dateLabel(5));
+  await parentLink.click();
+  await page.getByRole("region",{name:"Selected objective"}).getByRole("heading",{name:"Synthetic coverage objective",exact:true}).waitFor();
+  assert.equal(await pane2.isVisible(),true,"Upcoming stays alongside the objective detail in Book Split");
+  await page.getByRole("button",{name:"Back to lists",exact:true}).click();
+  assert.equal(await parentLink.evaluate(el=>el===document.activeElement),true);
+  await page.setViewportSize({width:386,height:678});
+  await pane2.getByRole("button",{name:"Edit action Follow up on the pod",exact:true}).tap();
+  await page.getByLabel("Action due date",{exact:true}).fill(await page.evaluate(()=>window.focusFixture.tomorrow));
+  await page.getByRole("button",{name:"Save action",exact:true}).tap();
+  await groupOf(actionCard).getByRole("heading",{name:"Tomorrow",exact:true}).waitFor();
+  assert.equal(await groupOf(parentRow).getByRole("heading",{level:3}).textContent(),await dateLabel(5));
+  await actionCard.getByRole("button",{name:/^Follow up on the pod/}).tap();
+  await actionCard.waitFor({state:"detached"});
+  assert.match(await parentRow.textContent(),/Synthetic coverage objective/);
+  console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, collapsible bulk actions without losing selection, and Home objective details parity, objective search, and independently dated actions with reschedule and completion at 386 and 871 px");
 }

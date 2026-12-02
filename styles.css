@@ -2671,7 +2671,7 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 @media (orientation: landscape) {
   @container fjg-focus (min-width:690px) {
     .fjg-focus-home .fjg-focus-reading-width { display:inline-flex; }
-    .fjg-focus-home.has-objective-detail[data-layout="split"]:not(.is-reading-wide) .fjg-focus-pane.is-pane-0 { display:flex; }
+    .fjg-focus-home.has-objective-detail[data-layout="split"]:not(.is-reading-wide) .fjg-focus-pane { display:flex; }
     .fjg-focus-home.has-objective-detail[data-layout="split"]:not(.is-reading-wide) .fjg-focus-reading { border-inline-start:6px solid var(--background-secondary); }
     .fjg-focus-home.has-objective-detail.is-reading-wide[data-layout] .fjg-focus-body { grid-template-columns:minmax(0,1fr); }
     .fjg-focus-home.has-objective-detail.is-reading-wide[data-layout] .fjg-focus-sidebar { display:none; }
@@ -2699,3 +2699,12 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-search-head button { background:var(--focus-paper); color:var(--focus-accent); }
 .fjg-focus-home .fjg-focus-search-summary { padding:8px 0; color:var(--text-muted); }
 .fjg-focus-home .fjg-focus-search .fjg-focus-row { grid-template-columns:minmax(0,1fr); padding-inline:10px; }
+
+/* Dated actions are independent calendar entries, not duplicate objectives. */
+.fjg-focus-dated-action { margin-block: 4px 8px; min-width: 0; }
+.fjg-focus-dated-action .fjg-focus-action { text-align: start; }
+.fjg-focus-home .fjg-focus-action-parent {
+  display: block; min-height: 44px; max-width: calc(100% - 44px); margin-inline-start: 44px;
+  padding: 4px 8px; text-align: start; white-space: normal; overflow-wrap: anywhere;
+  background: transparent; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-small);
+}

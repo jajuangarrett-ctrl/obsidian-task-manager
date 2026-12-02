@@ -7,7 +7,7 @@ import { SubtaskEditModal } from "./subtask-modals";
 import { objectiveAreas } from "./area-model";
 import { localDateKey } from "./dashboard-date";
 import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
-import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, searchFocusObjectives, type FocusList } from "./focus-home-model";
+import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, searchFocusObjectives, type FocusList, type FocusAction } from "./focus-home-model";
 
 type Pane = 0 | 1;
 interface ObjectiveDetailSections {
@@ -46,6 +46,7 @@ export class FocusHome {
   private postpone = "";
   private detailId = "";
   private detailPath = "";
+  private detailReturnKey = "";
   private readingWide = false;
   private markdown?: Component;
   private readonly expandedFiles = new Set<string>();
@@ -86,7 +87,8 @@ export class FocusHome {
       }
       const id=this.detailId;
       this.detailId="";this.detailPath="";this.readingWide=false;this.scheduleId="";
-      jump(`focus-row-0-${id}`);
+      const key=this.detailReturnKey || `focus-row-0-${id}`; this.detailReturnKey="";
+      jump(key);
     };
     const button=(parent:HTMLElement,text:string,act:()=>void,opts:{cls?:string,icon?:string,key?:string,label?:string,pressed?:boolean}={})=>{
       const el=parent.createEl("button",{type:"button",cls:opts.cls,attr:{
@@ -141,7 +143,7 @@ export class FocusHome {
       this.promiseError="";jump("focus-capture-title");
     };
     const setList=(pane:Pane,key:FocusList)=>{
-      if(pane===0){this.detailId="";this.detailPath="";this.readingWide=false;}
+      if(pane===0){this.detailId="";this.detailPath="";this.detailReturnKey="";this.readingWide=false;}
       this.lists[pane]=key;this.selected[pane]="";this.picker=null;this.search="";this.scheduleId="";
       jump(pane===0?"focus-primary-pick":"focus-secondary-pick");
     };
@@ -244,7 +246,9 @@ export class FocusHome {
     }
 
     const today=localDateKey();
-    const pastDueCount=focusGroups(tasks,"past-due",today,areas)[0]?.tasks.length || 0;
+    const pastDueGroup=focusGroups(tasks,"past-due",today,areas)[0];
+    const pastDueCount=(pastDueGroup?.tasks.length || 0) + (pastDueGroup?.actions.length || 0);
+    const pastDueLabel=`${pastDueCount} past-due ${pastDueGroup?.actions.length ? "items" : "objectives"}`;
     const body=shell.createDiv({cls:"fjg-focus-body"});
     const selection = searchSession ? searchSession.result : { id: this.detailId, path: this.detailPath, wide: this.readingWide };
     const focusedTask = selection && tasks.find(t=>t.record.task_id===selection.id && t.taskFile.path===selection.path && canUseFocusObjective(t));
@@ -254,7 +258,7 @@ export class FocusHome {
       if (!focusedTask) shell.addClass("is-searching");
       shell.dataset.activePane = "0";
     } else if (this.detailId && !focusedTask) {
-      this.detailId="";this.detailPath="";this.readingWide=false;
+      this.detailId="";this.detailPath="";this.detailReturnKey="";this.readingWide=false;
     }
     if(focusedTask){shell.addClass("has-objective-detail");shell.toggleClass("is-reading-wide",!!selection?.wide);}
     if (!searchSession) {
@@ -273,6 +277,39 @@ export class FocusHome {
       }};
       if(refresh)this.plugin.refreshDashboard();
     };
+    const renderAction=(row:HTMLElement, task:IndexedTask, action:FocusAction["action"], scheduled=false)=>{
+      const id=task.record.task_id,done=task.record.status==="completed";
+      const check=checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
+        const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
+        if(!fresh||fresh.status!==action.status||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
+        await this.plugin.workspaceService.updateSubtask(id,action.id,{status:action.completed?"do-soon":"completed"});
+      },{checklist:true,disabled:done});
+      const actionDay=planningDay(action.due);
+      if(actionDay)check.lastElementChild?.createEl("small",{text:`${scheduled && actionDay < today ? "Past due" : "Due"} ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
+      if(!done)button(row,"",()=>run(async()=>{
+        const readAction=()=>{
+          const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
+          if(!fresh||fresh.status==="archived"||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
+          return fresh;
+        };
+        const selected={...readAction()};
+        const {title,due,notes,status}=selected;
+        new SubtaskEditModal(this.plugin.app,selected,async(nextTitle,nextDue,nextNotes,nextStatus)=>{
+          const fresh=readAction();
+          const before={title,due,notes,status};
+          const next={title:nextTitle,due:nextDue,notes:nextNotes,status:nextStatus};
+          const patch: Partial<typeof next> = {};
+          const copyChange=<K extends keyof typeof next>(key:K)=>{
+            if(next[key]===(before[key]??""))return;
+            if(fresh[key]!==before[key])throw new Error("This action changed while you were editing. Reopen it before saving.");
+            patch[key]=next[key];
+          };
+          (Object.keys(next) as (keyof typeof next)[]).forEach(copyChange);
+          if(Object.keys(patch).length)await this.plugin.workspaceService.updateSubtask(id,action.id,patch);
+          this.plugin.refreshDashboard();
+        }).open();
+      }),{cls:"fjg-focus-action-edit",icon:"pencil",label:`Edit action ${action.title}`});
+    };
     const renderDetails=(detail:HTMLElement,task:IndexedTask,pane:Pane,full=false)=>{
       const r=task.record,id=r.task_id,done=r.status==="completed";
       const actions=r.subtasks.filter(x=>x.status!=="archived");
@@ -281,36 +318,7 @@ export class FocusHome {
         checklist.createEl(full?"h3":"h4",{text:"Checklist"});
         for(const action of actions){
           const row=checklist.createDiv({cls:"fjg-focus-action-row"});
-          const check=checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
-            const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
-            if(!fresh||fresh.status!==action.status||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
-            await this.plugin.workspaceService.updateSubtask(id,action.id,{status:action.completed?"do-soon":"completed"});
-          },{checklist:true,disabled:done});
-          const actionDay=planningDay(action.due);
-          if(actionDay)check.lastElementChild?.createEl("small",{text:`Due ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
-          if(!done)button(row,"",()=>run(async()=>{
-            const readAction=()=>{
-              const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
-              if(!fresh||fresh.status==="archived"||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
-              return fresh;
-            };
-            const selected={...readAction()};
-            const {title,due,notes,status}=selected;
-            new SubtaskEditModal(this.plugin.app,selected,async(nextTitle,nextDue,nextNotes,nextStatus)=>{
-              const fresh=readAction();
-              const before={title,due,notes,status};
-              const next={title:nextTitle,due:nextDue,notes:nextNotes,status:nextStatus};
-              const patch: Partial<typeof next> = {};
-              const copyChange=<K extends keyof typeof next>(key:K)=>{
-                if(next[key]===(before[key]??""))return;
-                if(fresh[key]!==before[key])throw new Error("This action changed while you were editing. Reopen it before saving.");
-                patch[key]=next[key];
-              };
-              (Object.keys(next) as (keyof typeof next)[]).forEach(copyChange);
-              if(Object.keys(patch).length)await this.plugin.workspaceService.updateSubtask(id,action.id,patch);
-              this.plugin.refreshDashboard();
-            }).open();
-          }),{cls:"fjg-focus-action-edit",icon:"pencil",label:`Edit action ${action.title}`});
+          renderAction(row,task,action);
         }
       }
       if(full && task.notes.trim()){
@@ -424,7 +432,8 @@ export class FocusHome {
       renderResults();
       scroll.scrollTop = this.positions.get("objective-search") || 0;
     } else for(const pane of [0,1] as const){
-      if(pane===1 && (this.layout!=="split" || focusedTask)) continue;
+      if(pane===1 && (this.layout!=="split" || (focusedTask && this.activePane!==1))) continue;
+      if(pane===0 && focusedTask && this.activePane===1) continue;
       const list=this.lists[pane], scrollerKey=pane+":"+list;
       const part=body.createEl("section",{cls:`fjg-focus-pane is-pane-${pane}`,attr:{"aria-label":pane===0?"Primary focus list":"Secondary focus list"}});
       const activate=()=>{this.activePane=pane;shell.dataset.activePane=String(pane);};
@@ -436,11 +445,11 @@ export class FocusHome {
       heading.dataset.tone=selectedList?.tone||"blue";
       setIcon(heading.createSpan({cls:"fjg-focus-list-icon",attr:{"aria-hidden":"true"}}),selectedList?.icon||"list");
       heading.createSpan({text:label(list)});
-      if(list==="past-due") heading.createSpan({text:String(pastDueCount),cls:"fjg-focus-count",attr:{"aria-label":`${pastDueCount} past-due objectives`}});
+      if(list==="past-due") heading.createSpan({text:String(pastDueCount),cls:"fjg-focus-count",attr:{"aria-label":`${pastDueLabel}`}});
       button(paneHeader,"",()=>{this.picker=pane;this.search="";jump("focus-jump");},{icon:"chevron-down",label:pane?"Choose second list":"Choose primary list",key:pane?"focus-secondary-pick":"focus-primary-pick"});
       const scroller=part.createDiv({cls:"fjg-focus-scroll",attr:{"data-focus-scroll":scrollerKey}});
       const groups=focusGroups(tasks,list,today,areas);
-      if(!groups.some(g=>g.tasks.length))scroller.createEl("p",{cls:"fjg-focus-empty",text:list==="today"?"Nothing planned for today. Add an objective or schedule one from another list.":list==="past-due"?"No open objectives are past due.":"Nothing in this list yet."});
+      if(!groups.some(g=>g.tasks.length || g.actions.length))scroller.createEl("p",{cls:"fjg-focus-empty",text:list==="today"?"Nothing planned for today. Add an objective or schedule one from another list.":list==="past-due"?"No open objectives or actions are past due.":"Nothing in this list yet."});
       const drop=(element:HTMLElement,day:string)=>{
         element.addEventListener("dragover",event=>{if(!this.drag || this.busy)return;event.preventDefault();element.addClass("is-drop");});
         element.addEventListener("dragleave",()=>element.removeClass("is-drop"));
@@ -458,7 +467,7 @@ export class FocusHome {
           caption.createEl("h3",{text:group.label});
           if(group.key==="0-overdue") {
             caption.addClass("is-past-due");
-            button(caption,`View all · ${group.tasks.length}`,()=>setList(pane,"past-due"),{cls:"fjg-focus-past-due-link",label:`View all ${group.tasks.length} past-due objectives`});
+            button(caption,`View all · ${group.tasks.length + group.actions.length}`,()=>setList(pane,"past-due"),{cls:"fjg-focus-past-due-link",label:`View all ${pastDueLabel}`});
           }
           if(group.scheduleDay)drop(caption,group.scheduleDay);
         }
@@ -469,7 +478,7 @@ export class FocusHome {
           const name=button(row,"",()=>{
             this.scheduleId="";
             if(pane===0 && landscape()){
-              this.activePane=0;this.selected[0]="";this.detailId=id;this.detailPath=task.taskFile.path;
+              this.activePane=0;this.selected[0]="";this.detailId=id;this.detailPath=task.taskFile.path;this.detailReturnKey=`focus-row-${pane}-${id}`;
               this.positions.delete("detail:"+id);jump("focus-objective-detail");
             }else{
               this.selected[pane]=opened?"":id;jump(`focus-row-${pane}-${id}`);
@@ -489,6 +498,17 @@ export class FocusHome {
           }
 
           if(opened && !(pane===0 && focusedTask?.record.task_id===id))renderDetails(section.createDiv({cls:"fjg-focus-detail"}),task,pane);
+        }
+        for (const {task,action} of group.actions) {
+          const key=`focus-action-parent-${pane}-${JSON.stringify([task.record.task_id,action.id])}`;
+          const card=section.createDiv({cls:"fjg-focus-dated-action"});
+          renderAction(card.createDiv({cls:"fjg-focus-action-row"}),task,action,true);
+          button(card,`Action in ${task.record.title}`,()=>run(async()=>{
+            taskNow(task);
+            this.activePane=pane;this.scheduleId="";this.readingWide=false;
+            this.detailId=task.record.task_id;this.detailPath=task.taskFile.path;this.detailReturnKey=key;
+            this.positions.delete("detail:"+this.detailId);jump("focus-objective-detail");
+          }),{cls:"fjg-focus-action-parent",key});
         }
       }
       scroller.scrollTop=this.positions.get(scrollerKey)||0;

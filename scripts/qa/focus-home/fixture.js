@@ -28,6 +28,8 @@ const tasks=[
  ...Array.from({length:34},(_,i)=>make("Fixture row "+String(i).padStart(2,"0"),"do-first",{scheduled_for:day})),
  ...Array.from({length:29},(_,i)=>make("Coming row "+String(i).padStart(2,"0"),"do-soon",{scheduled_for:later})),
 ];
+tasks.push(make("Synthetic coverage objective","waiting",{due:addFocusDays(day,5),
+  subtasks:[{id:"pod",title:"Follow up on the pod",status:"do-soon",due:addFocusDays(day,4),completed:false}]}));
 const parityTask=tasks[3];
 parityTask.record.people=["Example colleague"];
 parityTask.record.agenda_selected=true;

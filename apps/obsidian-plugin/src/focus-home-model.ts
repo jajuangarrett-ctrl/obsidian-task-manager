@@ -14,7 +14,8 @@ export const FOCUS_LISTS = [
 ] as const;
 
 export type FocusList = (typeof FOCUS_LISTS)[number]["key"] | `area:${string}`;
-export type FocusGroup = { key: string; label: string; tasks: IndexedTask[]; scheduleDay?: string };
+export type FocusAction = { task: IndexedTask; action: IndexedTask["record"]["subtasks"][number]; due: string };
+export type FocusGroup = { key: string; label: string; tasks: IndexedTask[]; actions: FocusAction[]; scheduleDay?: string };
 export const canUseFocusObjective = (t: IndexedTask) => !t.archived && !t.record.__fjgSourceArchived
   && t.record.status !== "archived" && !isConvertedOriginal(t.record);
 export const canScheduleFocusObjective = (t: IndexedTask) => canUseFocusObjective(t) && t.record.status !== "completed";
@@ -57,18 +58,35 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
   const needle = query.trim().toLocaleLowerCase();
   const groups = new Map<string, FocusGroup>();
   const seen = new Set<string>();
-  const add = (key: string, label: string, task?: IndexedTask, scheduleDay?: string) => {
-    const group = groups.get(key) ?? {key,label,tasks:[],scheduleDay};
+  const add = (key: string, label: string, task?: IndexedTask, scheduleDay?: string, action?: FocusAction) => {
+    const group = groups.get(key) ?? {key,label,tasks:[],actions:[],scheduleDay};
     if (task) group.tasks.push(task);
+    if (action) group.actions.push(action);
     groups.set(key, group);
   };
   if (list==="upcoming") add(addFocusDays(today,1),"Tomorrow",undefined,addFocusDays(today,1));
   if (list==="today") add("1-today","Today",undefined,today);
   for (const task of tasks) {
     const r = task.record;
-    if(!canUseFocusObjective(task) || seen.has(r.task_id) || (needle && ![r.title,r.project,...r.tags,...r.subtasks.map(x=>x.title)].join(" ").toLocaleLowerCase().includes(needle))) continue;
+    if(!canUseFocusObjective(task) || seen.has(r.task_id)) continue;
     seen.add(r.task_id);
     const done = r.status === "completed";
+    const dateList = list === "today" || list === "upcoming" || list === "past-due";
+    if (!done && dateList) {
+      const parentText = [r.title,r.project,...r.tags].join(" ").toLocaleLowerCase();
+      const actionIds = new Set<string>();
+      for (const action of r.subtasks) {
+        const due = planningDay(action.due);
+        if (!due || action.completed || action.status === "completed" || action.status === "archived"
+          || actionIds.has(action.id) || (needle && !parentText.includes(needle) && !action.title.toLocaleLowerCase().includes(needle))) continue;
+        actionIds.add(action.id);
+        const entry = {task, action, due};
+        if (due < today && list !== "upcoming") add("0-overdue",list === "today" ? "Past Due" : "",undefined,undefined,entry);
+        else if (due === today && list === "today") add("1-today","Today",undefined,today,entry);
+        else if (due > today && list === "upcoming") add(due,due === addFocusDays(today,1) ? "Tomorrow" : focusDayLabel(due),undefined,due,entry);
+      }
+    }
+    if (needle && ![r.title,r.project,...r.tags,...r.subtasks.map(x=>x.title)].join(" ").toLocaleLowerCase().includes(needle)) continue;
     const plan = planningDay(r.scheduled_for), due = planningDay(r.due);
     const dates = [plan,due].filter(Boolean).sort();
     if (list==="logbook") {
@@ -92,8 +110,9 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
       }
     }
   }
-  return [...groups.values()].filter(g=>g.tasks.length || (!needle && !!g.scheduleDay))
-    .sort((a,b)=>(list==="logbook"?-1:1)*a.key.localeCompare(b.key)).map(g=>({...g,tasks:g.tasks.sort((a,b)=>
+  return [...groups.values()].filter(g=>g.tasks.length || g.actions.length || (!needle && !!g.scheduleDay))
+    .sort((a,b)=>(list==="logbook"?-1:1)*a.key.localeCompare(b.key)).map(g=>({...g,actions:g.actions.sort((a,b)=>a.due.localeCompare(b.due) || a.action.title.localeCompare(b.action.title)
+      || a.task.record.task_id.localeCompare(b.task.record.task_id) || a.action.id.localeCompare(b.action.id)),tasks:g.tasks.sort((a,b)=>
       (list==="logbook" ? b.record.completed_at.localeCompare(a.record.completed_at) : 0) ||
       (a.record.due||"9999").localeCompare(b.record.due||"9999") ||
       b.record.updated_at.localeCompare(a.record.updated_at) || a.record.title.localeCompare(b.record.title) || a.record.task_id.localeCompare(b.record.task_id))}));

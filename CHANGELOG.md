@@ -1,3 +1,7 @@
+## 0.30.43
+
+- Show open actions independently in Home’s Today, Upcoming, and Past Due lists using their own deadlines. Open the parent objective, edit the action, or complete it from the dated row without changing the objective’s deadline.
+
 ## 0.30.42
 
 - Add a Search objectives button to Home. Find objectives across Home lists by title, action, person, or tag, then open the objective and its existing tools without leaving Home. Go back to the results or close search to return to your lists.
