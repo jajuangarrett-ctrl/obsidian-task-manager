@@ -13,7 +13,7 @@ const make = (id, title, status, extra = {}) => {
   } };
 };
 const tasks = [
-  make("tsk_alpha", "Fixture Alpha", "do-first", { subtasks: [{ id: "action_1", title: "Write fixture outline", notes: "No vault writes.", status: "do-soon", completed: false, due: "" }] }),
+  make("tsk_alpha", "Fixture Alpha", "do-first", { subtasks: [{ id: "action_1", title: "Write fixture outline", notes: "No vault writes.", status: "do-soon", completed: false, due: "" }, { id: "action_done", title: "Read fixture brief", status: "completed", completed: true, due: "" }] }),
   make("tsk_ongoing", "Fixture Ongoing", "ongoing"),
   make("tsk_inbox", "Fixture Inbox", "inbox"),
   make("tsk_complete", "Fixture Completed", "completed"),
@@ -49,7 +49,8 @@ const service = {
 };
 const lookupPath = id => tasks.find(t => t.record.task_id === id)?.taskFile.path;
 const plugin = {
-  app, workspaceService: service, settings: { activeRoot: "08 Tasks", inboxRoot: "08 Tasks/Inbox" },
+  app, workspaceService: service, settings: { activeRoot: "08 Tasks", inboxRoot: "08 Tasks/Inbox", hideCompletedActions: false },
+  async saveSettings() {},
   openLiveVoice: record("openLiveVoice"),
   openQuickCaptureModal: record("openQuickCaptureModal"),
   openCreateModal: record("openCreateModal"),
@@ -60,7 +61,7 @@ const plugin = {
   openRelatedFile: record("openRelatedFile"),
   openTask: record("openTask"),
   activateDashboard: record("activateDashboard"),
-  refreshDashboard() {},
+  refreshDashboard() { view.render(); },
 };
 const leaf = { root: document.querySelector(".workspace-leaf"), containerEl: document.querySelector(".workspace-leaf"), app };
 const view = new ObjectivesAppView(leaf, plugin);

@@ -487,11 +487,16 @@ async function runScenarios(page, out) {
     assert.equal(await page.evaluate(()=>window.fixtureEvents.at(-1).args[0]),"08 Tasks/Inbox/Files/Confirm advisor coverage/Files/Synthetic briefing.md");
     await page.evaluate(()=>window.focusFixture.rerender());
     assert.equal(await files.getAttribute("aria-expanded"),"true");
+    const checklistTop=(await selected.getByRole("heading",{name:"Checklist",exact:true}).boundingBox()).y;
+    for (const name of ["Deadline", "Review Files", "Chat with this objective"]) {
+      assert.ok((await selected.getByRole("button",{name,exact:true}).boundingBox()).y < checklistTop,
+        `${name} is above the checklist at ${w}px`);
+    }
     const advanced=selected.locator(".fjg-focus-subtasks > summary");
     if(!await advanced.locator("..").evaluate(el=>el.open))await advanced.tap();
     await selected.getByRole("button",{name:"Attach file to action Check draft schedule"}).waitFor();
     await selected.getByRole("button",{name:"Move action Check draft schedule up"}).waitFor();
-    await selected.getByRole("button",{name:"Promote",exact:true}).waitFor();
+    await selected.locator(".fjg-subtask-item").filter({hasText:"Check draft schedule"}).getByRole("button",{name:"Promote",exact:true}).waitFor();
     const history=selected.locator(".fjg-focus-history > summary");
     if(!await history.locator("..").evaluate(el=>el.open))await history.tap();
     await selected.getByText("Synthetic update for Home parity.",{exact:true}).waitFor();
@@ -575,5 +580,45 @@ async function runScenarios(page, out) {
   await actionCard.getByRole("button",{name:/^Follow up on the pod/}).tap();
   await actionCard.waitFor({state:"detached"});
   assert.match(await parentRow.textContent(),/Synthetic coverage objective/);
+  // Fresh folded Today rather than the previously active secondary Upcoming pane.
+  await page.reload();
+  await pane1.getByRole("button",{name:"Choose primary list"}).click();
+  await page.getByRole("button",{name:"Logbook",exact:true}).click();
+  await pane1.getByLabel("2 completed objectives",{exact:true}).waitFor();
+  await pane1.getByRole("button",{name:"Choose primary list"}).click();
+  await page.getByRole("button",{name:"Today",exact:true}).click();
+  // Hide is a view-only preference shared with All and restored on reload.
+  await row().click();
+  const inline=pane1.locator(".fjg-focus-detail");
+  const completedRow=inline.getByRole("button",{name:/^Send final schedule/});
+  await completedRow.waitFor();
+  const quickChecklist=inline.locator(".fjg-focus-checklist");
+  await quickChecklist.getByRole("button",{name:"Hide completed actions",exact:true}).tap();
+  await completedRow.waitFor({state:"detached"});
+  await quickChecklist.getByRole("button",{name:/^Check draft schedule/}).waitFor();
+  await quickChecklist.getByText("Actions · 1 of 2 complete",{exact:true}).waitFor();
+  const progress=quickChecklist.getByRole("progressbar",{name:"Action completion"});
+  assert.equal(await progress.getAttribute("max"),"2");
+  assert.equal(await progress.getAttribute("value"),"1");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("hideCompletedActions")),"true");
+  await reveal.click();
+  await all.click();
+  const compactCard=page.locator(".fjg-home-card").filter({has:page.getByRole("button",{name:"Confirm advisor coverage",exact:true})});
+  await compactCard.getByRole("button",{name:"Actions · 1 of 2 complete",exact:true}).click();
+  const allChecklist=page.getByRole("dialog",{name:"Confirm advisor coverage",exact:true});
+  await allChecklist.getByRole("checkbox",{name:"Complete Check draft schedule"}).waitFor();
+  assert.equal(await allChecklist.getByRole("checkbox",{name:"Complete Send final schedule"}).count(),0);
+  await page.reload();
+  await row().click();
+  await quickChecklist.getByRole("button",{name:"Show completed actions",exact:true}).waitFor();
+  assert.equal(await completedRow.count(),0);
+  await quickChecklist.getByRole("button",{name:/^Check draft schedule/}).tap();
+  await quickChecklist.getByText("All actions complete. Completed actions are hidden.",{exact:true}).waitFor();
+  await quickChecklist.getByText("Actions · 2 of 2 complete",{exact:true}).waitFor();
+  assert.equal(await progress.getAttribute("value"),"2");
+  await quickChecklist.getByRole("button",{name:"Show completed actions",exact:true}).tap();
+  await completedRow.waitFor();
+  assert.equal(await completedRow.getAttribute("aria-pressed"),"true","Showing completed actions does not change their status");
+  console.log("PASS Home and All share completed-action visibility, including persistence, live completion, and all-hidden recovery");
   console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, collapsible bulk actions without losing selection, and Home objective details parity, objective search, and independently dated actions with reschedule and completion at 386 and 871 px");
 }

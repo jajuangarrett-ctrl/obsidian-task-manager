@@ -1,3 +1,9 @@
+## 0.30.44
+
+- Add a saved Hide completed actions control in Objective Manager checklists. Show them again from any checklist without changing status, files, or progress counts.
+- Show completed-action totals and a progress bar in Home checklists, plus a completed-objective total in Home’s Logbook.
+- Move Home objective commands and file shortcuts above the checklist in inline, split, and search details.
+
 ## 0.30.43
 
 - Show open actions independently in Home’s Today, Upcoming, and Past Due lists using their own deadlines. Open the parent objective, edit the action, or complete it from the dated row without changing the objective’s deadline.

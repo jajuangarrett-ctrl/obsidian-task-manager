@@ -7,3 +7,5 @@ This runs the real dashboard, Focus Home and production CSS with synthetic data,
 Home parity is exercised at 386 and 871 px: People and agenda indicator, file tools, objective-scoped Review Files/View Review, attachment link, action management, update history, and confirmed More routes.
 
 Home search checks keyboard focus, no matches, a completed objective outside Today, an action-title match, folded and wide result layout, and Back/Escape restoration.
+
+The Home checklist visibility preference is checked across Home and All, including a restart, completing the last visible action, and restoring completed rows. Objective and file controls are checked above the checklist in folded and split detail.

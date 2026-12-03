@@ -1,3 +1,4 @@
+import { actionProgressLabel, renderActionProgress, renderCompletedActionToggle, visibleChecklistActions } from "./completed-action-visibility";
 import { Component, MarkdownRenderer, Notice, setIcon, TFolder } from "obsidian";
 import { canTransition, planningDay, statusLabel, validatePlanningDay, type TaskStatus } from "@fjg/task-core";
 import type FjgTaskManagerPlugin from "../main";
@@ -313,25 +314,6 @@ export class FocusHome {
     const renderDetails=(detail:HTMLElement,task:IndexedTask,pane:Pane,full=false)=>{
       const r=task.record,id=r.task_id,done=r.status==="completed";
       const actions=r.subtasks.filter(x=>x.status!=="archived");
-      if(actions.length){
-        const checklist=detail.createDiv({cls:"fjg-focus-checklist"});
-        checklist.createEl(full?"h3":"h4",{text:"Checklist"});
-        for(const action of actions){
-          const row=checklist.createDiv({cls:"fjg-focus-action-row"});
-          renderAction(row,task,action);
-        }
-      }
-      if(full && task.notes.trim()){
-        detail.createEl("h3",{text:"Objective notes"});
-        const target=detail.createDiv({cls:"fjg-focus-notes markdown-rendered"});
-        this.markdown=new Component();this.markdown.load();
-        const component=this.markdown;
-        void MarkdownRenderer.render(this.plugin.app,task.notes,target,task.taskFile.path,component)
-          .catch(()=>{if(target.isConnected)target.textContent=task.notes;});
-      }else {
-        const preview=description(task.notes);
-        if(preview)detail.createEl("p",{text:preview});
-      }
       const tools=detail.createDiv({cls:"fjg-focus-tools"});
       // A native select, outside the title button, sits with the other expanded actions.
       const status=tools.createEl("select",{cls:"fjg-focus-status",attr:{"aria-label":`Status for ${r.title}`}});
@@ -373,6 +355,33 @@ export class FocusHome {
         });
       } catch (error) {
         detail.createEl("p", { text: `Could not load objective files: ${error instanceof Error ? error.message : String(error)}` });
+      }
+      if(actions.length){
+        const checklist=detail.createDiv({cls:"fjg-focus-checklist"});
+        const heading=checklist.createDiv({cls:"fjg-checklist-heading"});
+        heading.createEl(full?"h3":"h4",{text:"Checklist"});
+        const complete=actions.filter(action=>action.completed).length;
+        const progress=heading.createDiv({cls:"fjg-checklist-progress"});
+        progress.createSpan({text:actionProgressLabel(complete,actions.length)});
+        renderActionProgress(progress,complete,actions.length);
+        renderCompletedActionToggle(heading,this.plugin,undefined,`focus-checklist-visibility-${pane}-${id}`);
+        const visible=visibleChecklistActions(actions,this.plugin.settings.hideCompletedActions);
+        if(!visible.length) checklist.createEl("p",{text:"All actions complete. Completed actions are hidden.",cls:"fjg-checklist-empty"});
+        for(const action of visible){
+          const row=checklist.createDiv({cls:"fjg-focus-action-row"});
+          renderAction(row,task,action);
+        }
+      }
+      if(full && task.notes.trim()){
+        detail.createEl("h3",{text:"Objective notes"});
+        const target=detail.createDiv({cls:"fjg-focus-notes markdown-rendered"});
+        this.markdown=new Component();this.markdown.load();
+        const component=this.markdown;
+        void MarkdownRenderer.render(this.plugin.app,task.notes,target,task.taskFile.path,component)
+          .catch(()=>{if(target.isConnected)target.textContent=task.notes;});
+      }else {
+        const preview=description(task.notes);
+        if(preview)detail.createEl("p",{text:preview});
       }
       if (actions.length) this.objective.actions(detail, task);
       const history = detail.createEl("details", { cls: "fjg-focus-history" });
@@ -449,6 +458,10 @@ export class FocusHome {
       button(paneHeader,"",()=>{this.picker=pane;this.search="";jump("focus-jump");},{icon:"chevron-down",label:pane?"Choose second list":"Choose primary list",key:pane?"focus-secondary-pick":"focus-primary-pick"});
       const scroller=part.createDiv({cls:"fjg-focus-scroll",attr:{"data-focus-scroll":scrollerKey}});
       const groups=focusGroups(tasks,list,today,areas);
+      if(list==="logbook") {
+        const count=groups.reduce((total,group)=>total+group.tasks.length,0);
+        heading.createSpan({text:String(count),cls:"fjg-focus-count",attr:{"aria-label":`${count} completed ${count===1?"objective":"objectives"}`}});
+      }
       if(!groups.some(g=>g.tasks.length || g.actions.length))scroller.createEl("p",{cls:"fjg-focus-empty",text:list==="today"?"Nothing planned for today. Add an objective or schedule one from another list.":list==="past-due"?"No open objectives or actions are past due.":"Nothing in this list yet."});
       const drop=(element:HTMLElement,day:string)=>{
         element.addEventListener("dragover",event=>{if(!this.drag || this.busy)return;event.preventDefault();element.addClass("is-drop");});

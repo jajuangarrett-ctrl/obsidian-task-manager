@@ -2575,7 +2575,14 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-tools button,.fjg-focus-schedule button { padding-inline:8px; }
 .fjg-focus-plus .fjg-focus-icon { color: inherit; }
 .fjg-focus-plus svg { width: 18px; height: 18px; }
-.fjg-focus-checklist { margin-block: 0 12px; }
+.fjg-focus-checklist { margin-block: 12px; }
+.fjg-checklist-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.fjg-checklist-heading :is(h3,h4) { margin-block: 0; }
+.fjg-checklist-progress { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; color: var(--text-muted); font-size: var(--font-ui-small, 13px); }
+.fjg-checklist-progress .fjg-subtask-progress { margin-inline: 0; }
+.fjg-checklist-visibility-toggle { min-height: 32px; max-width: 100%; white-space: normal; }
+.is-mobile .fjg-checklist-visibility-toggle { min-height: 44px; }
+.fjg-checklist-empty { color: var(--text-muted); }
 .fjg-focus-action-row { display:flex; align-items:center; min-width:0; }
 .fjg-focus-action-row .fjg-focus-action { flex:1; width:auto; min-width:0; overflow-wrap:anywhere; }
 .fjg-focus-action-due { display:block; color:var(--text-muted); }

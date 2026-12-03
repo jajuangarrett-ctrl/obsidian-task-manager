@@ -204,6 +204,15 @@ async function runScenarios(page, out) {
   await action(/^Update$/i).click();
   exactEvent(await events(), "openUpdateModal", ["tsk_alpha", { appView: true }]);
   await details.getByRole("navigation", { name: "Objective detail sections" }).getByRole("button", { name: "Actions", exact: true }).click();
+  const completed = details.getByRole("checkbox", { name: "Complete Read fixture brief", exact: true });
+  assert.equal(await completed.isChecked(), true);
+  await action(/^Hide completed actions$/).click();
+  await completed.waitFor({state:"detached"});
+  await visible(details.getByRole("checkbox", { name: "Complete Write fixture outline", exact: true }));
+  await action(/^Show completed actions$/).click();
+  await visible(completed);
+  assert.equal(await completed.isChecked(), true);
+  log("Actions tab hides and restores completed rows without changing their status");
   await action(/^Add action$/i).click();
   exactEvent(await events(), "openObjectiveActionModal", ["tsk_alpha", null, { appView: true }]);
   log("Show in Files stays within detail; exact file, Copy Path read-only, Update and Add Action dispatch to original handlers");

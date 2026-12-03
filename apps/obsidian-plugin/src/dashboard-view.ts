@@ -1,3 +1,4 @@
+import { actionProgressLabel, renderActionProgress, renderCompletedActionToggle, visibleChecklistActions } from "./completed-action-visibility";
 import { FocusHome } from "./focus-home";
 import {watchLocalDate} from "./dashboard-date";
 import { mountExpandedContent } from "./lazy-details";
@@ -1147,15 +1148,17 @@ export class TaskDashboardView extends ItemView {
       if (section.open) this.expandedSubtasks.add(expansionKey);
       else this.expandedSubtasks.delete(expansionKey);
     });
-    const summary = section.createEl("summary", { text: inHome ? "Manage actions" : subs.length ? `Actions · ${subs.filter((sub) => sub.completed).length} of ${subs.length} complete` : "Actions · Add your first step" });
-    if (subs.length && !inHome) {
-      const progress = summary.createEl("progress", { attr: { max: String(subs.length), value: String(subs.filter((sub) => sub.completed).length), "aria-label": "Action completion" } });
-      progress.addClass("fjg-subtask-progress");
-    }
+    const completed = subs.filter(sub => sub.completed).length;
+    const summary = section.createEl("summary", { text: inHome ? "Manage actions" : subs.length ? actionProgressLabel(completed, subs.length) : "Actions · Add your first step" });
+    if (subs.length && !inHome) renderActionProgress(summary, completed, subs.length);
     mountExpandedContent(section, () => {
       const canEdit = !task.archived && (!inHome || task.record.status !== "completed");
       const run = async (action: () => Promise<unknown>) => { try { await action(); this.render(); } catch (error) { new Notice(String(error), 8000); } };
-      for (const [index, sub] of subs.entries()) {
+      if (subs.length) renderCompletedActionToggle(section, this.taskPlugin);
+      const visible = visibleChecklistActions(subs, this.taskPlugin.settings.hideCompletedActions);
+      if (subs.length && !visible.length) section.createEl("p", { text: "All actions complete. Completed actions are hidden.", cls: "fjg-checklist-empty" });
+      for (const sub of visible) {
+        const index = subs.indexOf(sub);
         const item = section.createDiv({ cls: "fjg-subtask-item" });
         const line = item.createDiv({ cls: "fjg-subtask-line" });
         const check = line.createEl("input", { type: "checkbox", attr: { "aria-label": `Complete action ${sub.title}` } });
