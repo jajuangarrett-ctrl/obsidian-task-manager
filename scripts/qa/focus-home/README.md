@@ -9,3 +9,5 @@ Home parity is exercised at 386 and 871 px: People and agenda indicator, file to
 Home search checks keyboard focus, no matches, a completed objective outside Today, an action-title match, folded and wide result layout, and Back/Escape restoration.
 
 The Home checklist visibility preference is checked across Home and All, including a restart, completing the last visible action, and restoring completed rows. Objective and file controls are checked above the checklist in folded and split detail.
+
+The delegated-action filter is checked independently of the completed-action filter, including shared Home/All visibility, persisted settings, mixed hidden rows, and unchanged progress and statuses.

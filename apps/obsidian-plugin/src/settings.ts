@@ -21,6 +21,7 @@ export interface TaskManagerSettings {
   projectArchiveRoot: string;
   dashboardDefault: "do-first";
   hideCompletedActions: boolean;
+  hideDelegatedActions: boolean;
   catalogEnabled: boolean;
   catalogPort: number;
   catalogToken: string;
@@ -42,6 +43,7 @@ export const DEFAULT_SETTINGS: TaskManagerSettings = {
   projectArchiveRoot: DEFAULT_PROJECT_ARCHIVE_ROOT,
   dashboardDefault: "do-first",
   hideCompletedActions: false,
+  hideDelegatedActions: false,
   catalogEnabled: true,
   catalogPort: 27124,
   catalogToken: "",
@@ -66,6 +68,7 @@ export function normalizeSettings(value: Partial<TaskManagerSettings>): TaskMana
     projectArchiveRoot: normalizeVaultPath(value.projectArchiveRoot || DEFAULT_PROJECT_ARCHIVE_ROOT),
     dashboardDefault: "do-first",
     hideCompletedActions: value.hideCompletedActions === true,
+    hideDelegatedActions: value.hideDelegatedActions === true,
     catalogEnabled: value.catalogEnabled !== false,
     catalogPort: normalizePort(value.catalogPort),
     catalogToken: value.catalogToken || createCatalogToken(),

@@ -1,3 +1,7 @@
+## 0.30.45
+
+- Add a saved Hide delegated actions filter across Objective Manager checklists. Use it independently of Hide completed actions; neither filter changes action status or progress totals.
+
 ## 0.30.44
 
 - Add a saved Hide completed actions control in Objective Manager checklists. Show them again from any checklist without changing status, files, or progress counts.

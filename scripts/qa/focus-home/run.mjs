@@ -620,5 +620,37 @@ async function runScenarios(page, out) {
   await completedRow.waitFor();
   assert.equal(await completedRow.getAttribute("aria-pressed"),"true","Showing completed actions does not change their status");
   console.log("PASS Home and All share completed-action visibility, including persistence, live completion, and all-hidden recovery");
+  // Both filters can be enabled together without changing counts or statuses.
+  await page.evaluate(()=>window.focusFixture.addDelegatedAction());
+  const delegatedRow=quickChecklist.getByRole("button",{name:/^Send agenda to team/});
+  const hideDelegated=quickChecklist.getByRole("button",{name:"Hide delegated actions",exact:true});
+  await delegatedRow.waitFor();
+  assert.ok((await hideDelegated.boundingBox()).height>=44);
+  const editsBefore=await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action").length);
+  await hideDelegated.tap();
+  await delegatedRow.waitFor({state:"detached"});
+  assert.equal(await completedRow.count(),1);
+  await quickChecklist.getByRole("button",{name:"Hide completed actions",exact:true}).tap();
+  await quickChecklist.getByText("No visible actions. Completed and delegated actions are hidden.",{exact:true}).waitFor();
+  assert.equal(await progress.getAttribute("max"),"3");
+  assert.equal(await progress.getAttribute("value"),"2");
+  assert.equal(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action").length),editsBefore);
+  await quickChecklist.getByRole("button",{name:"Show completed actions",exact:true}).tap();
+  await completedRow.waitFor();
+  assert.equal(await delegatedRow.count(),0);
+  await reveal.click();
+  await all.click();
+  await compactCard.getByRole("button",{name:"Actions · 2 of 3 complete",exact:true}).click();
+  await allChecklist.getByRole("button",{name:"Show delegated actions",exact:true}).waitFor();
+  assert.equal(await allChecklist.getByRole("checkbox",{name:"Complete Send agenda to team",exact:true}).count(),0);
+  await page.reload();
+  await page.evaluate(()=>window.focusFixture.addDelegatedAction());
+  await row().click();
+  await quickChecklist.getByRole("button",{name:"Show delegated actions",exact:true}).waitFor();
+  assert.equal(await delegatedRow.count(),0);
+  await quickChecklist.getByRole("button",{name:"Show delegated actions",exact:true}).tap();
+  await delegatedRow.waitFor();
+  assert.equal(await delegatedRow.getAttribute("aria-pressed"),"false");
+  console.log("PASS Home and All share delegated-action visibility, including independent filters, retained progress, reload, and all-hidden recovery");
   console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, collapsible bulk actions without losing selection, and Home objective details parity, objective search, and independently dated actions with reschedule and completion at 386 and 871 px");
 }

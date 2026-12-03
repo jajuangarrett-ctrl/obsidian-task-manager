@@ -71,7 +71,7 @@ function setup(mobile: boolean) {
   const openFile = vi.fn();
   const app = { workspace: { getLeaf: () => ({ openFile }) } };
   const plugin = {
-    settings: { hideCompletedActions: false }, saveSettings: vi.fn().mockResolvedValue(undefined),
+    settings: { hideCompletedActions: false, hideDelegatedActions: false }, saveSettings: vi.fn().mockResolvedValue(undefined),
     workspaceService: {
       list: () => [task], projectNames: () => [], getById: () => task,
       startHereFile: () => null, objectiveFiles: () => [{ file }], updateSubtask: vi.fn()

@@ -1,4 +1,4 @@
-import { actionProgressLabel, renderActionProgress, renderCompletedActionToggle, visibleChecklistActions } from "./completed-action-visibility";
+import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { FocusHome } from "./focus-home";
 import {watchLocalDate} from "./dashboard-date";
 import { mountExpandedContent } from "./lazy-details";
@@ -1154,9 +1154,9 @@ export class TaskDashboardView extends ItemView {
     mountExpandedContent(section, () => {
       const canEdit = !task.archived && (!inHome || task.record.status !== "completed");
       const run = async (action: () => Promise<unknown>) => { try { await action(); this.render(); } catch (error) { new Notice(String(error), 8000); } };
-      if (subs.length) renderCompletedActionToggle(section, this.taskPlugin);
-      const visible = visibleChecklistActions(subs, this.taskPlugin.settings.hideCompletedActions);
-      if (subs.length && !visible.length) section.createEl("p", { text: "All actions complete. Completed actions are hidden.", cls: "fjg-checklist-empty" });
+      if (subs.length) renderChecklistVisibilityToggles(section, this.taskPlugin);
+      const visible = visibleChecklistActions(subs, this.taskPlugin.settings);
+      if (subs.length && !visible.length) section.createEl("p", { text: hiddenChecklistMessage(subs), cls: "fjg-checklist-empty" });
       for (const sub of visible) {
         const index = subs.indexOf(sub);
         const item = section.createDiv({ cls: "fjg-subtask-item" });

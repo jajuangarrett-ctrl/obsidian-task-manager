@@ -212,7 +212,15 @@ async function runScenarios(page, out) {
   await action(/^Show completed actions$/).click();
   await visible(completed);
   assert.equal(await completed.isChecked(), true);
-  log("Actions tab hides and restores completed rows without changing their status");
+  const delegated = details.getByRole("checkbox", { name: "Complete Send fixture brief", exact: true });
+  await visible(delegated);
+  await action(/^Hide delegated actions$/).click();
+  await delegated.waitFor({state:"detached"});
+  assert.equal(await completed.isChecked(), true);
+  await action(/^Show delegated actions$/).click();
+  await visible(delegated);
+  assert.equal(await delegated.isChecked(), false);
+  log("Actions tab independently hides and restores completed and delegated rows without changing their status");
   await action(/^Add action$/i).click();
   exactEvent(await events(), "openObjectiveActionModal", ["tsk_alpha", null, { appView: true }]);
   log("Show in Files stays within detail; exact file, Copy Path read-only, Update and Add Action dispatch to original handlers");

@@ -2580,6 +2580,7 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-checklist-heading :is(h3,h4) { margin-block: 0; }
 .fjg-checklist-progress { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; color: var(--text-muted); font-size: var(--font-ui-small, 13px); }
 .fjg-checklist-progress .fjg-subtask-progress { margin-inline: 0; }
+.fjg-checklist-visibility-controls { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .fjg-checklist-visibility-toggle { min-height: 32px; max-width: 100%; white-space: normal; }
 .is-mobile .fjg-checklist-visibility-toggle { min-height: 44px; }
 .fjg-checklist-empty { color: var(--text-muted); }

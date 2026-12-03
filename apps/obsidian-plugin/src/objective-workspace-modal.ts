@@ -1,4 +1,4 @@
-import { renderCompletedActionToggle, visibleChecklistActions } from "./completed-action-visibility";
+import { hiddenChecklistMessage, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { isConvertedOriginal } from "@fjg/task-core";
 import { renderConversion } from "./conversion-ui";
 import { App, Component, MarkdownRenderer, Modal, Notice, TFile, TFolder } from "obsidian";
@@ -226,9 +226,9 @@ export class ObjectiveWorkspaceContent {
   private renderActions(parent: HTMLElement, task: IndexedTask): void {
     const observedPath = task.taskFile.path;
     const actions = task.record.subtasks;
-    if (actions.length) renderCompletedActionToggle(parent, this.plugin, () => void this.render());
-    const visible = visibleChecklistActions(actions, this.plugin.settings.hideCompletedActions);
-    if (actions.length && !visible.length) parent.createEl("p", { text: "All actions complete. Completed actions are hidden.", cls: "fjg-checklist-empty" });
+    if (actions.length) renderChecklistVisibilityToggles(parent, this.plugin, () => void this.render());
+    const visible = visibleChecklistActions(actions, this.plugin.settings);
+    if (actions.length && !visible.length) parent.createEl("p", { text: hiddenChecklistMessage(actions), cls: "fjg-checklist-empty" });
     for (const sub of visible) {
       const row = parent.createEl(this.mobileOverview ? "label" : "div", { cls: "fjg-workspace-action" });
       const check = row.createEl("input", { type: "checkbox", attr: { "aria-label": `Complete ${sub.title}` } });

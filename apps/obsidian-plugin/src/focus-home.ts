@@ -1,4 +1,4 @@
-import { actionProgressLabel, renderActionProgress, renderCompletedActionToggle, visibleChecklistActions } from "./completed-action-visibility";
+import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { Component, MarkdownRenderer, Notice, setIcon, TFolder } from "obsidian";
 import { canTransition, planningDay, statusLabel, validatePlanningDay, type TaskStatus } from "@fjg/task-core";
 import type FjgTaskManagerPlugin from "../main";
@@ -364,9 +364,9 @@ export class FocusHome {
         const progress=heading.createDiv({cls:"fjg-checklist-progress"});
         progress.createSpan({text:actionProgressLabel(complete,actions.length)});
         renderActionProgress(progress,complete,actions.length);
-        renderCompletedActionToggle(heading,this.plugin,undefined,`focus-checklist-visibility-${pane}-${id}`);
-        const visible=visibleChecklistActions(actions,this.plugin.settings.hideCompletedActions);
-        if(!visible.length) checklist.createEl("p",{text:"All actions complete. Completed actions are hidden.",cls:"fjg-checklist-empty"});
+        renderChecklistVisibilityToggles(heading,this.plugin,undefined,`focus-checklist-visibility-${pane}-${id}`);
+        const visible=visibleChecklistActions(actions,this.plugin.settings);
+        if(!visible.length) checklist.createEl("p",{text:hiddenChecklistMessage(actions),cls:"fjg-checklist-empty"});
         for(const action of visible){
           const row=checklist.createDiv({cls:"fjg-focus-action-row"});
           renderAction(row,task,action);
