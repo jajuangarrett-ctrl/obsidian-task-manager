@@ -60,6 +60,7 @@ const obsidianMock = vi.hoisted(() => {
 
 vi.mock("obsidian", () => ({
   App: class {},
+  Platform: { isDesktopApp: false },
   TAbstractFile: class {},
   TFile: obsidianMock.MockTFile,
   TFolder: obsidianMock.MockTFolder,
@@ -69,6 +70,7 @@ vi.mock("obsidian", () => ({
 import { normalizeProtocolPayload } from "@fjg/task-protocol";
 import { TaskWorkspaceService } from "./workspace-service";
 import { LiveTaskTools } from "./live-tools";
+import { REVIEW_STORE_FOLDER, REVIEW_STORE_SUFFIX } from "./objective-file-review-vault";
 import { createTaskRecord, parseTaskMarkdown, renderTaskMarkdown, renderUpdatesMarkdown, updateTaskFields } from "@fjg/task-core";
 
 class MockVault {
@@ -963,9 +965,27 @@ describe("TaskWorkspaceService project-centered moves", () => {
     const other = await service.createTask({taskId:"tsk_referring_objective", title:"Referring objective"});
     const otherFile = other.taskFile as never;
     const otherDoc = parseTaskMarkdown(await vault.read(otherFile));
+    const oldRelative = attachment.path.slice(service.copyFolderForTask(id).folderPath.length + 1);
+    const reviewRoot = "08 Tasks/Workspaces/" + REVIEW_STORE_FOLDER;
+    await vault.createFolder(reviewRoot);
+    const oldSourceId = "file-" + "1".repeat(24);
+    const finding = {kind:"fact",text:"A saved observation","evidence":[oldSourceId]};
+    const savedReview = await vault.create(`${reviewRoot}/${id}${REVIEW_STORE_SUFFIX}`, JSON.stringify({
+      format:"fjg-objective-file-review-v1",objectiveId:id,reviewedAt:"2026-12-04T00:00:00Z",model:"fixture",
+      sources:[{id:oldSourceId,path:oldRelative,state:"included",digest:"a".repeat(64)}],
+      changes:{added:[oldRelative],changed:[],removed:[]},
+      report:{goal:[finding],status:[],updates:[],analysis:[],nextSteps:[],blockers:[],decisions:[],gaps:[]}
+    }));
     const oldAttachment = attachment.path;
     await vault.modify(otherFile, renderTaskMarkdown({...otherDoc.record, related_files:[oldAttachment]}, otherDoc.body));
     await service.refresh();
+    vault.linkAwareRenames = [];
+    const priorReview = await vault.read(savedReview);
+    vault.failNextWriteTarget = savedReview.path;
+    await expect(service.renameTask(id, "Spring 2027 Plan")).rejects.toThrow("saved-review");
+    expect(service.getById(id).record.title).toBe("Fall 2026 Plan");
+    expect(attachment.path).toBe(oldAttachment);
+    expect(await vault.read(savedReview)).toBe(priorReview);
     vault.linkAwareRenames = [];
     const renamed = await service.renameTask(id, "Spring 2027 Plan");
     const nextAction = service.subtaskFolder(id, action.id);
@@ -984,6 +1004,14 @@ describe("TaskWorkspaceService project-centered moves", () => {
     expect(await vault.read(renamed.taskFile as never)).toContain("custom_action_field: preserve-this");
     expect(service.getById(other.record.task_id).record.related_files).toEqual([attachment.path]);
     expect(vault.getAbstractFileByPath(oldAttachment)).toBeNull();
+    const review = JSON.parse(await vault.read(savedReview));
+    expect(review.reviewedAt).toBe("2026-12-04T00:00:00Z");
+    expect(review.sources[0]).toMatchObject({
+      path:attachment.path.slice(service.copyFolderForTask(id).folderPath.length + 1),digest:"a".repeat(64)
+    });
+    expect(review.sources[0].id).not.toBe(oldSourceId);
+    expect(review.report.goal).toEqual([{...finding,evidence:[review.sources[0].id]}]);
+
     expect(vault.linkAwareRenames).toContainEqual({from:oldAttachment,to:`${nested}/Spring 2027 Plan slides.pdf`});
   });
 

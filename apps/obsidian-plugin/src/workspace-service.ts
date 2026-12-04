@@ -1,6 +1,7 @@
 import { isObjectiveFileName, namedStem, objectiveFileName, taskArtifactPathParts, updateNamesForTask } from "./objective-file-names";
 import type { ObjectiveSelection } from "./objective-selection";
-import { isReviewArtifact } from "./objective-file-review";
+import { isReviewArtifact, retargetSavedReview } from "./objective-file-review";
+import { VaultObjectiveReviewWorkspace } from "./objective-file-review-vault";
 import { movedPath, rewriteMovedLinks } from "./move-links";
 import { DeleteConfirmation, DeletePreview, ObjectiveDeleteTransaction, previewObjectiveDelete } from "./objective-delete";
 import YAML from "yaml";
@@ -682,6 +683,24 @@ export class TaskWorkspaceService {
     };
     const oldFilesRoot = this.relatedFilesPath(task);
     const newFilesRoot = rewritePath(oldFilesRoot);
+    const reviewPaths = new Map<string, string>();
+    const reviewEntries: Array<{file:TFile; expected:string}> = [];
+    for (const entry of loaded) {
+      if (!(entry instanceof TFile) || !entry.path.startsWith(oldFilesRoot + "/")) continue;
+      const from = entry.path.slice(oldFilesRoot.length + 1);
+      if (from.split("/").some(part => part.startsWith(".")) || isReviewArtifact(entry.name)
+        || /^(task|updates)\.md$/i.test(entry.name)) continue;
+      const expected = rewritePath(entry.path);
+      const to = expected.slice(newFilesRoot.length + 1);
+      if (from === to) continue;
+      reviewPaths.set(from, to);
+      reviewEntries.push({file:entry, expected});
+    }
+    const oldReviewTarget = {id:taskId, observedPath:originalPath};
+    const reviewWorkspace = reviewPaths.size
+      ? new VaultObjectiveReviewWorkspace(this.app, this, this.getSettings) : null;
+    const oldReview = reviewWorkspace ? await reviewWorkspace.load(oldReviewTarget) : null;
+    const nextReview = oldReview === null ? null : await retargetSavedReview(oldReview, oldReviewTarget, reviewPaths);
     const expectedTaskPath = rewritePath(originalPath);
     const expectedUpdatesPath = task.updatesFile && rewritePath(task.updatesFile.path);
     const refs = this.list({ includeArchived: true }).filter(other => other.record.task_id !== taskId
@@ -751,6 +770,14 @@ export class TaskWorkspaceService {
       if (result.taskFile.path !== expectedTaskPath || result.record.title !== nextTitle
         || result.updatesFile?.path !== expectedUpdatesPath) {
         throw new Error("The renamed objective and its update note did not re-index together.");
+      }
+      if (reviewWorkspace && nextReview !== null && nextReview !== oldReview) {
+        if (reviewEntries.some(({file, expected}) => file.path !== expected || vault.getAbstractFileByPath(expected) !== file)) {
+          throw new Error("A review source changed location during the rename.");
+        }
+        // This is the final write. The review adapter verifies the objective
+        // ID/new path and compare-and-swaps the previous state, without AI.
+        await reviewWorkspace.save({id:taskId, observedPath:expectedTaskPath}, oldReview, nextReview);
       }
       return result;
     } catch (error) {

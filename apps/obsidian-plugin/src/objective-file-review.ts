@@ -149,6 +149,41 @@ async function hash(bytes: ArrayBuffer): Promise<string> {
 }
 const hashText = (text: string) => hash(encoder.encode(text).buffer as ArrayBuffer);
 
+const reviewSourceId = async (path: string) => "file-" + (await hashText(path)).slice(0, 24);
+
+/** Retarget a saved review using only confirmed old/new paths of the same files. */
+export async function retargetSavedReview(raw: string, target: ReviewTarget, paths: ReadonlyMap<string, string>): Promise<string> {
+  const review = loadSaved(raw, target)!;
+  const newPath = (path: string) => paths.get(path) ?? path;
+  const ids = new Map<string, string>();
+  let changed = false;
+  const sources = await Promise.all(review.sources.map(async source => {
+    const path = newPath(source.path);
+    if (path === source.path) return source;
+    const id = await reviewSourceId(path);
+    ids.set(source.id, id);
+    changed = true;
+    return { ...source, path, id };
+  }));
+  const changes = {
+    added: review.changes.added.map(newPath),
+    changed: review.changes.changed.map(newPath),
+    removed: review.changes.removed.map(newPath),
+  };
+  if (!changed && JSON.stringify(changes) === JSON.stringify(review.changes)) return raw;
+  for (const section of sections) {
+    for (const finding of review.report[section]) {
+      finding.evidence = finding.evidence.map(id => ids.get(id) ?? id);
+    }
+  }
+  const next = JSON.stringify({ ...review, sources, changes }, null, 2) + "\n";
+  // Refuse malformed/oversize state and stale history that would make two
+  // sources look like the same file; leave the saved review untouched.
+  loadSaved(next, target);
+  return next;
+}
+
+
 function delta(old: SavedObjectiveReview | null, sources: ReviewSource[]): ReviewChanges {
   const previous = new Map(old?.sources.map((row) => [row.path, row]));
   const current = new Set(sources.map((row) => row.path));
@@ -354,7 +389,7 @@ export class ObjectiveFileReviewService {
       const path = file.relativePath;
       if (!safeReviewPath(path) || seen.has(path) || isReviewArtifact(path.split("/").at(-1) ?? "")) throw stale();
       seen.add(path);
-      const id = "file-" + (await hashText(path)).slice(0,24);
+      const id = await reviewSourceId(path);
       const label = { id, path };
       const extension = file.extension.toLowerCase();
       const isPdf = extension === "pdf";

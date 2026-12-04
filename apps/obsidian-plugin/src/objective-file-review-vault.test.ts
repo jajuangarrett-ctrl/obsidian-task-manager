@@ -7,7 +7,7 @@ import { createTaskRecord, renderTaskMarkdown } from "@fjg/task-core";
 import { App, FileSystemAdapter, Platform, TFile, TFolder } from "obsidian";
 import type { TaskManagerSettings } from "./settings";
 import type { IndexedTask, TaskWorkspaceService } from "./workspace-service";
-import { ObjectiveFileReviewService } from "./objective-file-review";
+import { ObjectiveFileReviewService, retargetSavedReview } from "./objective-file-review";
 import { isReviewStorePath, VaultObjectiveReviewWorkspace } from "./objective-file-review-vault";
 
 vi.mock("obsidian", () => {
@@ -87,7 +87,15 @@ function fixture(adapter?: FileSystemAdapter) {
   };
   const workspace = new VaultObjectiveReviewWorkspace(app as unknown as App, service as unknown as TaskWorkspaceService,
     () => ({ activeRoot: "Fixture/Active", archiveRoot: "Fixture/Archive" }) as TaskManagerSettings);
-  return { app, workspace, bytes, added, file, folder, task, openFile };
+  const moveSource = (from: string, to: string) => {
+    const entry = entries.get(from);
+    if (!(entry instanceof TFile)) throw Error("Missing test source");
+    const body = bytes.get(from)!;
+    entry.parent!.children = entry.parent!.children.filter(child => child !== entry);
+    entries.delete(from); bytes.delete(from);
+    return file(to, body);
+  };
+  return { app, workspace, bytes, added, file, folder, task, openFile, moveSource };
 }
 const desktopDirs: string[] = [];
 afterEach(async () => {
@@ -97,6 +105,41 @@ afterEach(async () => {
 });
 
 describe("production Objective Review scope/storage adapter", () => {
+  it("opens the renamed nested citation and previews unchanged bytes without another review", async () => {
+    const f = fixture();
+    const beforePath = "Original notes/Original source.txt", afterPath = "Revised notes/Revised source.txt";
+    f.file(fileRoot + "/" + beforePath, "A synthetic file contains dates and decisions.");
+    const key = vi.fn(() => "must not use a key");
+    const transport = vi.fn(async () => { throw Error("No network permitted"); });
+    const review = new ObjectiveFileReviewService(f.workspace, key, transport);
+    const first = await review.prepare(target);
+    const source = first.sources[0];
+    const raw = JSON.stringify({
+      format:"fjg-objective-file-review-v1", objectiveId:target.id, reviewedAt:"2026-12-04T00:00:00Z", model:"fixture",
+      sources:first.sources, changes:first.changes, report:{
+        goal:[{kind:"fact",text:"A citation to the original name.",evidence:[source.id]}],
+        status:[],updates:[],analysis:[],nextSteps:[],blockers:[],decisions:[],gaps:[]
+      }
+    });
+    await f.workspace.save(target, null, raw);
+    const renamed = f.moveSource(fileRoot + "/" + beforePath, fileRoot + "/" + afterPath);
+    await expect(f.workspace.openSource(target,beforePath)).rejects.toThrow();
+    expect((await review.prepare(target)).changes).toMatchObject({added:[afterPath],removed:[beforePath]});
+    await f.workspace.save(target,raw,await retargetSavedReview(raw,target,new Map([[beforePath,afterPath]])));
+    const view = await review.view(target);
+    const evidence = view!.report.goal[0].evidence[0];
+    const updated = view!.sources.find(item => item.id === evidence)!;
+    expect(updated.path).toBe(afterPath);
+    expect(updated.digest).toBe(source.digest);
+    expect(view!.reviewedAt).toBe("2026-12-04T00:00:00Z");
+    await f.workspace.openSource(target,updated.path);
+    expect(f.openFile).toHaveBeenCalledWith(renamed,expect.anything());
+    const preview = await review.prepare(target);
+    expect(preview).toMatchObject({noOp:true,willContactOpenAI:false,toSend:[],changes:{added:[],removed:[],changed:[]}});
+    expect(key).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it("identifies generated events without shadowing similarly named user folders", () => {
     const root = "Fixture/Active";
     expect(isReviewStorePath(root + "/Objective File Reviews", root)).toBe(true);

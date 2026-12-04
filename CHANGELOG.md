@@ -1,3 +1,7 @@
+## 0.30.51
+
+- Keep saved View Review citations and unchanged-file tracking intact when an objective rename also renames a source file or folder. No model call is made during a rename.
+
 ## 0.30.50
 
 - Rename objective folders, readable Objective and Updates notes, and nested names that contain the old title in one operation. Keep attachments with independent names, remap action and related-file paths, and use Obsidian’s link-aware renames. Check for collisions and restore names and metadata on failure.
