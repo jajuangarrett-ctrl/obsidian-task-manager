@@ -22,13 +22,13 @@ const [host, plugin, bundle] = await Promise.all([
 ]);
 const html = `<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Focus Home fixture QA</title><link rel="stylesheet" href="/host.css"><link rel="stylesheet" href="/plugin.css"></head>
-<body class="is-mobile is-phone theme-light"><div class="workspace-leaf"><div class="view-header">Synthetic Obsidian workspace</div></div><script src="/fixture.js"></script></body></html>`;
+<body class="is-mobile is-phone theme-light"><main style="height:100%;width:100%"><div class="workspace-split mod-root" style="width:100%;height:100%"><div class="workspace-leaf"><div class="view-header">Synthetic Obsidian workspace</div></div></div></main><script src="/fixture.js"></script></body></html>`;
 const assets = new Map([
   ["/", ["text/html; charset=UTF-8", html]], ["/host.css", ["text/css", host]], ["/plugin.css", ["text/css", plugin]],
   ["/fixture.js", ["text/javascript", bundle.outputFiles[0].contents]],
 ]);
 const server = createServer((req, res) => {
-  const file = assets.get(req.url);
+  const file = assets.get(req.url.split("?")[0]);
   res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:");
   if (!file) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { "content-type": file[0] }); res.end(file[1]);
@@ -54,7 +54,13 @@ try {
   if (process.env.INSPECT === "1") {
     console.log(await page.locator(".view-content").ariaSnapshot());
     console.log(await page.locator(".view-content").evaluate(e => e.innerHTML.slice(0, 12000)));
-  } else await runScenarios(page, out);
+  } else {
+    if (process.env.ONLY_OBJECTIVE_CHAT !== "1") await runScenarios(page, out);
+    await checkObjectiveChat(page, "desktop", 1200);
+    await checkObjectiveChat(page, "mobile", 871);
+    await checkObjectiveChat(page, "mobile", 386);
+    await checkLegacyObjectiveChat(page);
+  }
   assert.deepEqual(errors, [], "Browser runtime errors");
   assert.deepEqual(external, [], "Unexpected outside requests");
 } finally {
@@ -670,4 +676,81 @@ async function runScenarios(page, out) {
   assert.equal(await delegatedRow.getAttribute("aria-pressed"),"false");
   console.log("PASS Home and All share delegated-action visibility, including independent filters, retained progress, reload, and all-hidden recovery");
   console.log("PASS Home toolbar visibility and space, folded, book split, portrait active pane, sidebar/single, touch targets, checklist editing and direct date replacement, plan/undo retains deadline, capture resize, All, themed Move folder selection, and explicit no-typing Trash confirmation, stable lowercase search fields, readable Converted cards across pane sizes, collapsible bulk actions without losing selection, and Home objective details parity, objective search, and independently dated actions with reschedule and completion at 386 and 871 px");
+}
+
+async function checkObjectiveChat(page, host, w) {
+  await page.setViewportSize({width:w,height:690});
+  await page.goto(url+"?chat="+host);
+  const objective = page.getByRole("region",{name:"Primary focus list"}).getByRole("button",{name:/^Confirm advisor coverage/});
+  await objective.click();
+  await page.getByRole("button",{name:"Files · 1",exact:true}).click();
+  const openChat = page.getByRole("button",{name:"Chat with this objective",exact:true});
+  const file = page.getByRole("button",{name:"Open Synthetic briefing.md",exact:true});
+  await openChat.click();
+  const lane = page.getByRole("complementary",{name:"Objective conversation"});
+  const panel = page.locator(".fjg-live-objective-chat");
+  await panel.getByText("Confirm advisor coverage · Read-only · This objective and its Files folder only").waitFor();
+  const min = panel.getByRole("button",{name:"Minimize chat"});
+  const restore = page.getByRole("button",{name:"Restore objective chat"});
+  const frame = page.locator(".workspace-split.mod-root");
+  if (w >= 720) {
+    await lane.waitFor();
+    assert.ok((await lane.boundingBox()).x < (await file.boundingBox()).x,"Chat is left of the actual related-files UI");
+    await file.click();
+    await page.getByRole("heading",{name:"Synthetic briefing.md"}).waitFor();
+    assert.equal(await lane.isVisible(),true,"Selecting a file keeps chat beside it");
+  } else {
+    assert.equal(await lane.count(),0,"Compact view uses tab switching, not side-by-side");
+    assert.equal(await file.isVisible(),false);
+  }
+  await panel.getByRole("button",{name:"Type a message"}).click();
+  const draft = panel.getByRole("textbox",{name:"Message this objective"});
+  await draft.fill("Keep this unsubmitted draft");
+  await min.click();
+  await panel.waitFor({state:"hidden"});
+  assert.equal(await frame.evaluate(el=>el.classList.contains("fjg-live-lane-root")),false);
+  if (w < 720) await file.click();
+  await page.getByRole("heading",{name:"Synthetic briefing.md"}).waitFor();
+  await restore.click();
+  assert.equal(await draft.inputValue(),"Keep this unsubmitted draft");
+  if (w >= 720) assert.equal(await page.getByRole("heading",{name:"Synthetic briefing.md"}).isVisible(),true);
+  if (host === "mobile" && w >= 720) {
+    await page.setViewportSize({width:386,height:678});
+    await lane.waitFor({state:"detached"});
+    await restore.click();
+    assert.equal(await draft.inputValue(),"Keep this unsubmitted draft");
+    await page.setViewportSize({width:871,height:669});
+    await lane.waitFor();
+    await page.getByRole("heading",{name:"Synthetic briefing.md"}).waitFor();
+    assert.equal(await draft.inputValue(),"Keep this unsubmitted draft");
+  }
+  await page.evaluate(()=>window.focusFixture.closeChat());
+  await restore.waitFor({state:"detached"});
+  await lane.waitFor({state:"detached"});
+  console.log(`PASS objective chat beside files, minimize and restore at ${w}px`);
+}
+
+
+async function checkLegacyObjectiveChat(page) {
+  await page.setViewportSize({width:1200,height:690});
+  await page.goto(url+"?chat=desktop");
+  await page.waitForFunction(()=>document.body.dataset.fixtureReady==="true");
+  await page.addStyleTag({content:".modal.fjg-objective-workspace-shell{position:fixed;left:12%;top:35px;z-index:10;background:var(--background-secondary);padding:12px} .modal.fjg-objective-workspace-shell.fjg-live-inline-wide{padding-left:calc(var(--fjg-live-lane-pane-width) + 12px)}"});
+  await page.evaluate(()=>window.focusFixture.openWorkspace());
+  const objective = page.getByRole("dialog",{name:"Confirm advisor coverage",exact:true});
+  await objective.getByRole("button",{name:"Chat with this objective",exact:true}).click();
+  const lane = objective.getByRole("complementary",{name:"Objective conversation"});
+  await lane.waitFor();
+  const button = objective.getByRole("button",{name:"Synthetic briefing.md",exact:true});
+  assert.ok((await lane.boundingBox()).x < (await button.boundingBox()).x);
+  await lane.getByRole("button",{name:"Minimize chat"}).click();
+  await lane.waitFor({state:"detached"});
+  await objective.getByRole("button",{name:"Restore objective chat"}).waitFor();
+  await button.click();
+  await objective.waitFor({state:"detached"});
+  await page.getByRole("heading",{name:"Synthetic briefing.md"}).waitFor();
+  await page.getByRole("button",{name:"Restore objective chat"}).click();
+  await page.getByRole("complementary",{name:"Objective conversation"}).waitFor();
+  await page.evaluate(()=>window.focusFixture.closeChat());
+  console.log("PASS legacy dialog keeps the same minimized chat when a file opens in the workspace");
 }

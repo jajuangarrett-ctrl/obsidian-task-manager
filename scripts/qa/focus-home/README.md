@@ -13,3 +13,5 @@ The Home checklist visibility preference is checked across Home and All, includi
 The delegated-action filter is checked independently of the completed-action filter, including shared Home/All visibility, persisted settings, mixed hidden rows, and unchanged progress and statuses.
 
 View Review opens from Home at 386 and 871 px with a synthetic saved review. Tests cover the briefing, partial coverage, collapsed full analysis, and opening a cited source without real vault or API access.
+
+Objective chat is opened through Home at 1200, 871 and 386 px and from the legacy objective dialog. The fixtures check side-by-side geometry, file navigation, minimizing/restoring an unsent draft, live fold-size transitions, and dialog-to-workspace handoff. Session continuity and the read-only tool boundary are tested separately with a mocked voice session.

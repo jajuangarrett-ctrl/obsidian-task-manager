@@ -23,13 +23,18 @@ export class ObjectiveWorkspaceContent {
   private appSection: AppDetailSection = "Overview";
   constructor(private readonly app: App, private readonly plugin: FjgTaskManagerPlugin, private readonly taskId: string,
     readonly contentEl: HTMLElement, private readonly setTitle: (title: string) => void, folder = false, actions = false,
-    private readonly mobileOverview: boolean | "app" = false) {
+    private readonly mobileOverview: boolean | "app" = false,
+    private readonly dialog?: { host: HTMLElement; onOpenFile: () => void }) {
     this.tab = folder ? "folder" : actions ? "actions" : "brief";
   }
   dispose(): void { this.disposed = true; this.generation++; this.markdownComponent.unload(); this.contentEl.empty(); }
   refresh(): void { void this.render(); }
   private button(parent: HTMLElement, label: string, action: () => void): HTMLButtonElement {
     const button = parent.createEl("button", { text: label, attr: { type: "button" } }); button.addEventListener("click", action); return button;
+  }
+  private openChat(observedPath: string): void {
+    if (this.dialog) this.plugin.openObjectiveChat(this.taskId, observedPath, this.dialog.host);
+    else this.plugin.openObjectiveChat(this.taskId, observedPath);
   }
   private async render(): Promise<void> {
     if (this.disposed) return;
@@ -85,7 +90,7 @@ export class ObjectiveWorkspaceContent {
       fileHeading.createEl("h3", { text: "Key files" });
       const observedPath = task.taskFile.path;
       renderObjectiveFileReviewActions(fileHeading, (mode) => this.plugin.openObjectiveFileReview(this.taskId, observedPath, mode),
-        () => this.plugin.openObjectiveChat(this.taskId, observedPath));
+        () => this.openChat(observedPath));
       this.renderFiles(body, service.objectiveFiles(this.taskId), true);
     } catch(error){this.contentEl.createEl("p",{text:`Unable to open this objective: ${String(error)}`,cls:"fjg-workspace-error"});}
   }
@@ -135,7 +140,7 @@ export class ObjectiveWorkspaceContent {
       const fileHeading = body.createDiv({ cls: "fjg-objective-files-heading" });
       fileHeading.createEl("h3", { text: "Related files" });
       renderObjectiveFileReviewActions(fileHeading, (mode) => this.plugin.openObjectiveFileReview(this.taskId, observedPath, mode),
-        () => this.plugin.openObjectiveChat(this.taskId, observedPath));
+        () => this.openChat(observedPath));
       body.createEl("code", { text: service.copyFolderForTask(this.taskId).folderPath, cls: "fjg-workspace-path" });
       const files = service.objectiveFiles(this.taskId);
       this.renderFiles(body.createDiv({ cls: "fjg-workspace-file-list" }), files, false, observedPath);
@@ -209,7 +214,7 @@ export class ObjectiveWorkspaceContent {
       initiallyOpen: this.mobileFilesOpen,
       onToggle: (open) => { this.mobileFilesOpen = open; },
       openReview: (mode) => this.plugin.openObjectiveFileReview(this.taskId, observedPath, mode),
-      openChat: () => this.plugin.openObjectiveChat(this.taskId, observedPath),
+      openChat: () => this.openChat(observedPath),
     }, (section) => this.renderFiles(section.createDiv({ cls: "fjg-workspace-file-list" }), files, false));
 
     const secondary = body.createEl("details", { cls: "fjg-overview-mobile-secondary" });
@@ -255,7 +260,13 @@ export class ObjectiveWorkspaceContent {
     for (const related of files) {
       const path = related.file.path;
       const openFile = this.button(parent, related.file.name, () => {
-        if (!appPath) { void this.app.workspace.getLeaf("tab").openFile(related.file); return; }
+        if (!appPath && !this.dialog) { void this.app.workspace.getLeaf("tab").openFile(related.file); return; }
+        if (!appPath) {
+          void this.app.workspace.getLeaf("tab").openFile(related.file, { active: true })
+            .then(() => this.dialog?.onOpenFile())
+            .catch(() => new Notice("Could not open this file."));
+          return;
+        }
         this.runAppAction(appPath, async () => {
           const fresh = this.plugin.workspaceService.objectiveFiles(this.taskId).find(item => item.file.path === path);
           if (!fresh) throw new Error("That related file is no longer available.");
@@ -279,8 +290,12 @@ export class ObjectiveWorkspaceModal extends Modal {
   constructor(app: App, private readonly plugin: FjgTaskManagerPlugin, private readonly taskId: string, private readonly folder = false, private readonly actions = false) { super(app); }
   onOpen(): void {
     this.modalEl.addClass("fjg-objective-workspace-shell");
-    this.workspace = new ObjectiveWorkspaceContent(this.app, this.plugin, this.taskId, this.contentEl, title => this.setTitle(title), this.folder, this.actions);
+    this.workspace = new ObjectiveWorkspaceContent(this.app, this.plugin, this.taskId, this.contentEl, title => this.setTitle(title), this.folder, this.actions, false,
+      { host: this.modalEl, onOpenFile: () => { if (this.modalEl.querySelector(".fjg-live-lane, .fjg-live-note-bar")) this.close(); } });
     this.workspace.refresh();
   }
-  onClose(): void { this.workspace?.dispose(); this.workspace = undefined; }
+  onClose(): void {
+    this.plugin.releaseObjectiveChatHost?.(this.modalEl);
+    this.workspace?.dispose(); this.workspace = undefined;
+  }
 }

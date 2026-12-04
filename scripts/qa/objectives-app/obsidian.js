@@ -70,10 +70,10 @@ export function setIcon(el, name) { el.dataset.icon = name; }
 export function setTooltip(el, text) { el.title = text; }
 export const MarkdownRenderer = { async render(_app, markdown, target) { target.textContent = markdown; } };
 export class Modal extends Component {
-  constructor(app) { super(); this.app=app; this.modalEl=document.createElement("div"); this.modalEl.className="modal"; this.modalEl.setAttribute("role","dialog"); this.contentEl=this.modalEl.createDiv({cls:"modal-content"}); }
+  constructor(app) { super(); this.app=app; this.modalEl=document.createElement("div"); this.modalEl.className="modal"; this.modalEl.setAttribute("role","dialog"); this.containerEl=document.createElement("div"); this.containerEl.append(this.modalEl); this.titleEl=this.modalEl.createEl("h2"); this.contentEl=this.modalEl.createDiv({cls:"modal-content"}); }
   setTitle(title) { this.modalEl.setAttribute("aria-label",title); }
-  open() { document.body.append(this.modalEl); this.onOpen?.(); }
-  close() { this.onClose?.(); this.modalEl.remove(); }
+  open() { document.body.append(this.containerEl); this.onOpen?.(); }
+  close() { this.onClose?.(); this.containerEl.remove(); }
 }
 export class WorkspaceLeaf {}
 export const Keymap = { isModEvent: () => "tab" };

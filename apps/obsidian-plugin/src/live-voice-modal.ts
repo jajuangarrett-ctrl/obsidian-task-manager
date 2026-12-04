@@ -26,7 +26,9 @@ export class LiveVoiceModal extends Modal {
   private noteLeaf?: WorkspaceLeaf;
   private notePath?: string;
   private launchPeer?: WorkspacePeer;
+  private browsePeer?: WorkspacePeer;
   private laneRoot?: HTMLElement;
+  private workspaceRoot?: HTMLElement;
   private lane?: HTMLElement;
   private laneWidth = 0;
   private stopLane?: () => void;
@@ -38,6 +40,7 @@ export class LiveVoiceModal extends Modal {
   private audioHome?: HTMLElement;
   private noteBar?: HTMLElement;
   private barStatus?: HTMLElement;
+  private barChat?: HTMLButtonElement;
   private barMute?: HTMLButtonElement;
   private barNote?: HTMLButtonElement;
   private barEnd?: HTMLButtonElement;
@@ -59,7 +62,7 @@ export class LiveVoiceModal extends Modal {
   private lastText?: HTMLElement;
 
   constructor(app: App, private plugin: FjgTaskManagerPlugin, private context: () => string, private released: () => void,
-    private objectiveChat?: { objective: LiveObjectiveScope; workspace: Pick<ReviewWorkspace, "snapshot" | "readSource"> }) { super(app); }
+    private objectiveChat?: { objective: LiveObjectiveScope; workspace: Pick<ReviewWorkspace, "snapshot" | "readSource">; host?: HTMLElement }) { super(app); }
 
   matchesObjective(scope?: LiveObjectiveScope): boolean {
     const current = this.objectiveChat?.objective;
@@ -73,6 +76,7 @@ export class LiveVoiceModal extends Modal {
     if (this.rendered) return;
     this.rendered = true;
     const root = this.contentEl;
+    if (this.objectiveChat) root.addClass("fjg-live-objective-chat");
     const info = root.createDiv({ cls: "fjg-live-info" });
     info.createEl("p", { text: this.objectiveChat
       ? `${this.objectiveChat.objective.title} · Read-only · This objective and its Files folder only`
@@ -95,6 +99,10 @@ export class LiveVoiceModal extends Modal {
     this.endButton = controls.createEl("button", { text: "End conversation" });
     this.endButton.disabled = true;
     this.endButton.addEventListener("click", () => { this.navigationEpoch++; this.session?.end(); });
+    if (this.objectiveChat) {
+      controls.createEl("button", { text: "Minimize chat", attr: { type: "button", title: "Keep the conversation running while you browse files" } })
+        .addEventListener("click", () => this.minimizeObjectiveChat());
+    }
     this.showNote = controls.createEl("button", { text: "Show note", cls: "fjg-live-show-note" });
     this.showNote.hidden = true;
     this.showNote.addEventListener("click", () => this.revealNote());
@@ -119,7 +127,7 @@ export class LiveVoiceModal extends Modal {
     this.sources = scroll.createDiv({ cls: "fjg-live-search-results", attr: { "aria-label": "Referenced objectives" } });
     this.updates = scroll.createDiv({ cls: "fjg-live-updates", attr: { role: "log", "aria-label": "Saved task changes", "aria-live": "polite" } });
     this.renderTextComposer(root);
-    this.watchMobileLane();
+    this.watchWorkspaceLane();
   }
 
   private textDisclosure(): string {
@@ -308,7 +316,7 @@ export class LiveVoiceModal extends Modal {
       await workspace.revealLeaf(note);
       if (!current()) throw new Error("Objective opening was cancelled. Your chat was not restarted.");
       this.noteOnly = false;
-      this.watchMobileLane();
+      this.watchWorkspaceLane();
       createdChat = createdNote = undefined;
     } finally {
       // Only new leaves from this operation are removed after a failed/cancelled transfer.
@@ -322,12 +330,13 @@ export class LiveVoiceModal extends Modal {
   private ensureNoteBar(): void {
     if (this.closed || this.noteBar) return;
     const doc = this.contentEl.ownerDocument;
-    this.noteBar = doc.body.createDiv({ cls: "fjg-live-note-bar fjg-live-workspace-switch", attr: { "aria-label": "Talk to Vault controls", role: "group" } });
+    this.noteBar = (this.objectiveChat?.host ?? doc.body).createDiv({ cls: "fjg-live-note-bar fjg-live-workspace-switch", attr: { "aria-label": this.objectiveChat ? "Objective chat controls" : "Talk to Vault controls", role: "group" } });
     this.barStatus = this.noteBar.createSpan({ cls: "fjg-live-note-status", attr: { role: "status", "aria-live": "polite" } });
-    this.noteBar.createEl("button", { text: "Chat", attr: { "aria-label": "Return to Talk to Vault conversation" } })
-      .addEventListener("click", () => this.restore());
+    this.barChat = this.noteBar.createEl("button", { text: this.objectiveChat ? "Show chat" : "Chat", attr: { "aria-label": this.objectiveChat ? "Restore objective chat" : "Return to Talk to Vault conversation" } });
+    this.barChat.addEventListener("click", () => this.restore());
     this.barNote = this.noteBar.createEl("button", { text: "Note", attr: { "aria-label": "Show note" } });
     this.barNote.addEventListener("click", () => this.revealNote());
+    if (this.objectiveChat) this.barNote.hidden = true;
     this.barMute = this.noteBar.createEl("button", { text: "Mute", attr: { "aria-label": "Mute microphone", "aria-pressed": "false" } });
     this.barMute.addEventListener("click", () => this.toggleMute());
     this.barEnd = this.noteBar.createEl("button", { text: "End", attr: { "aria-label": "End conversation" } });
@@ -343,10 +352,11 @@ export class LiveVoiceModal extends Modal {
     const { workspace } = this.app;
     const leaf = workspace.getMostRecentLeaf?.(workspace.rootSplit);
     const view = leaf?.view, container = view?.containerEl;
-    if (!leaf || !view || !container || !this.laneRoot?.contains(container)) return;
+    if (!leaf || !view || !container || !this.workspaceRoot?.contains(container)) return;
     if (visibleOnly && !container.getClientRects().length) return;
     const kind = view.getViewType();
-    const path = kind === "markdown" ? view.getState().file : undefined;
+    if (leaf === this.chatLeaf || kind === LIVE_CONVERSATION_VIEW || kind === "empty") return;
+    const path = (kind === "markdown" || this.objectiveChat) ? view.getState?.().file : undefined;
     if (typeof path === "string" && path) return { leaf, view, path };
     if (kind === TASK_DASHBOARD_VIEW || kind === OBJECTIVES_APP_VIEW) return { leaf, view };
   }
@@ -357,6 +367,7 @@ export class LiveVoiceModal extends Modal {
   }
 
   private get returnPeer(): WorkspacePeer | undefined {
+    if (this.browsePeer && this.peerStillValid(this.browsePeer)) return this.browsePeer;
     if (this.noteLeaf && this.app.workspace.getLeavesOfType("markdown").includes(this.noteLeaf)
         && this.noteLeaf.view.getState().file === this.notePath) {
       return { leaf: this.noteLeaf, view: this.noteLeaf.view, path: this.notePath };
@@ -368,18 +379,18 @@ export class LiveVoiceModal extends Modal {
     const peer = this.returnPeer;
     const noun = peer?.path ? "note" : "dashboard";
     if (this.showNote) {
-      this.showNote.hidden = !peer;
+      this.showNote.hidden = !!this.objectiveChat || !peer;
       this.showNote.setText("Show " + noun);
     }
     if (this.barNote) {
-      this.barNote.hidden = !peer;
+      this.barNote.hidden = !!this.objectiveChat || !peer;
       this.barNote.setText(peer?.path ? "Note" : "Dashboard");
       this.barNote.setAttribute("aria-label", "Show " + noun);
     }
   }
 
   private revealNote(): void {
-    this.noteOnly = true; this.unmountMobileLane();
+    this.noteOnly = true; this.unmountWorkspaceLane();
     if (this.closed) return;
     const peer = this.returnPeer;
     if (!peer) {
@@ -390,10 +401,32 @@ export class LiveVoiceModal extends Modal {
     void this.app.workspace.revealLeaf(peer.leaf);
   }
 
+  private minimizeObjectiveChat(): void {
+    if (this.closed) return;
+    const current = this.activePeer(true);
+    if (current) this.browsePeer = current;
+    this.noteOnly = true;
+    this.textInput.blur();
+    this.unmountWorkspaceLane();
+    // Keep the currently visible file selected. Only switch tabs if chat itself is foreground.
+    if (this.chatLeaf) {
+      if (current || this.objectiveChat?.host) {
+        this.barChat?.focus({ preventScroll: true });
+      } else if (this.returnPeer) void this.app.workspace.revealLeaf(this.returnPeer.leaf);
+      else { this.restore(); this.status.setText("Open a file or the dashboard before minimizing chat."); }
+    } else {
+      void this.dockBesideCurrentView();
+    }
+  }
+
   restore(): void {
     if (this.closed) return;
+    if (this.objectiveChat) {
+      const current = this.activePeer(true);
+      if (current) this.browsePeer = current;
+    }
     this.noteOnly = false;
-    if (this.mountMobileLane()) return;
+    if (this.mountWorkspaceLane()) return;
     if (this.chatLeaf) void this.app.workspace.revealLeaf(this.chatLeaf);
     else void this.dockBesideCurrentView();
   }
@@ -419,15 +452,21 @@ export class LiveVoiceModal extends Modal {
   private laneAvailable(): boolean {
     const root = this.laneRoot;
     return !this.closed && !this.noteOnly && !!root?.isConnected
-      && canSplitLive(this.laneWidth, !!this.lane)
+      && (this.objectiveChat?.host ? this.laneWidth > 0 : canSplitLive(this.laneWidth, !!this.lane))
       && !root.querySelector(":scope > .fjgduo-vault-live-split-pane");
   }
 
   private async dockBesideCurrentView(): Promise<void> {
-    if (this.surface !== "chat" || this.opening || this.launchingLane || !this.laneAvailable()
+    if (this.surface !== "chat" || this.opening || this.launchingLane || (!this.objectiveChat && !this.laneAvailable())
         || this.contentEl.ownerDocument.activeElement === this.textInput) return;
     const peer = this.activePeer(true);
-    if (!peer) return;
+    if (!peer) {
+      if (this.objectiveChat && this.noteOnly) {
+        this.noteOnly = false;
+        this.status.setText("Open a file or the dashboard before minimizing chat.");
+      }
+      return;
+    }
     this.launchingLane = true;
     const epoch = this.navigationEpoch;
     let chat: WorkspaceLeaf | undefined;
@@ -440,14 +479,17 @@ export class LiveVoiceModal extends Modal {
       chat = candidate;
       await chat.setViewState({ type: LIVE_CONVERSATION_VIEW, active: false });
       const active = workspace.getMostRecentLeaf?.(workspace.rootSplit);
-      if (this.navigationEpoch !== epoch || this.opening || this.surface !== "chat" || !this.laneAvailable()
+      if (this.navigationEpoch !== epoch || this.opening || this.surface !== "chat" || (!this.objectiveChat && !this.laneAvailable())
           || this.contentEl.ownerDocument.activeElement === this.textInput || !this.peerStillValid(peer)
           || (active !== peer.leaf && active !== chat)) return;
       this.launchPeer = peer;
       this.transferToWorkspace(chat);
       chat = undefined;
       this.updatePeerControls();
-      this.mountMobileLane();
+      const split = this.mountWorkspaceLane();
+      if (this.objectiveChat && !split && !this.objectiveChat.host) {
+        await workspace.revealLeaf(this.noteOnly ? peer.leaf : this.chatLeaf!);
+      }
     } catch {
       // Keep the original working modal if the host can't supply a native pane.
     } finally {
@@ -456,37 +498,53 @@ export class LiveVoiceModal extends Modal {
     }
   }
 
-  private watchMobileLane(): void {
-    if (this.closed || !Platform.isMobile) return;
-    if (this.stopLane) { this.mountMobileLane(); return; }
-    const root = this.app.workspace.containerEl?.querySelector<HTMLElement>(".workspace-split.mod-root");
-    if (!root?.isConnected || root.ownerDocument !== this.contentEl.ownerDocument) return;
+  private watchWorkspaceLane(): void {
+    if (this.closed || (!Platform.isMobile && !this.objectiveChat)) return;
+    if (this.stopLane) { this.mountWorkspaceLane(); return; }
+    const workspace = this.app.workspace.containerEl?.querySelector<HTMLElement>(".workspace-split.mod-root");
+    if (!workspace?.isConnected || workspace.ownerDocument !== this.contentEl.ownerDocument) return;
+    this.workspaceRoot = workspace;
+    const root = this.objectiveChat?.host ?? workspace;
+    if (!root.isConnected || root.ownerDocument !== workspace.ownerDocument) return;
     this.laneRoot = root;
     this.stopLane = followLiveViewport(root, width => {
       this.laneWidth = width;
       if (this.closed) return;
       if (!this.laneAvailable()) {
         const focused = !!this.lane?.contains(root.ownerDocument.activeElement);
-        this.unmountMobileLane();
-        if (focused && this.chatLeaf) void this.app.workspace.revealLeaf(this.chatLeaf);
-      } else if (this.chatLeaf) this.mountMobileLane();
+        this.unmountWorkspaceLane();
+        if (focused && this.chatLeaf && !this.objectiveChat?.host) void this.app.workspace.revealLeaf(this.chatLeaf);
+        if (this.objectiveChat && !this.chatLeaf) void this.dockBesideCurrentView();
+      } else if (this.chatLeaf) this.mountWorkspaceLane();
       else void this.dockBesideCurrentView();
-    }, true);
+    }, !this.objectiveChat?.host);
   }
 
-  private mountMobileLane(): boolean {
+  /** Closing an older objective dialog should not close the tab that owns its chat. */
+  releaseObjectiveHost(host: HTMLElement): void {
+    if (this.closed || this.objectiveChat?.host !== host) return;
+    this.unmountWorkspaceLane();
+    this.stopLane?.(); this.stopLane = undefined;
+    this.objectiveChat.host = undefined;
+    if (this.noteBar) this.contentEl.ownerDocument.body.appendChild(this.noteBar);
+    this.watchWorkspaceLane();
+  }
+
+  private mountWorkspaceLane(): boolean {
     const root = this.laneRoot;
     if (!root || !this.chatLeaf || !this.conversationView || !this.laneAvailable()) return false;
     const { workspace } = this.app;
     const active = workspace.getMostRecentLeaf?.(workspace.rootSplit);
     const returnPeer = this.returnPeer;
     if (active === this.chatLeaf && !returnPeer) return false;
+    const compactHost = !!this.objectiveChat?.host && !canSplitLive(this.laneWidth, root.classList.contains("fjg-live-inline-wide"));
+    if (this.objectiveChat?.host) root.classList.toggle("fjg-live-inline-wide", !compactHost);
     const prop = "--fjg-live-lane-pane-width";
-    const width = `${Math.round(Math.max(288, Math.min(390, this.laneWidth * 0.42)))}px`;
+    const width = compactHost ? `${Math.round(this.laneWidth)}px` : `${Math.round(Math.max(288, Math.min(390, this.laneWidth * 0.42)))}px`;
     if (root.style.getPropertyValue(prop) !== width) root.style.setProperty(prop, width);
     if (!this.lane) {
       root.classList.add("fjg-live-lane-root");
-      this.lane = root.createEl("aside", { cls: "fjg-live-lane", attr: { "aria-label": "Talk to Vault conversation" } });
+      this.lane = root.createEl("aside", { cls: "fjg-live-lane", attr: { "aria-label": this.objectiveChat ? "Objective conversation" : "Talk to Vault conversation" } });
       const header = this.lane.createDiv({ cls: "fjg-live-lane-header" });
       header.createEl("h2", { text: this.objectiveChat ? "Chat with this objective" : "Talk to Vault" });
       header.createEl("button", { text: "Close", attr: { "aria-label": "Close conversation" } }).addEventListener("click", () => this.close());
@@ -499,12 +557,12 @@ export class LiveVoiceModal extends Modal {
     return true;
   }
 
-  private unmountMobileLane(): void {
+  private unmountWorkspaceLane(): void {
     if (!this.lane) return;
     this.conversationView?.contentEl.appendChild(this.contentEl);
     this.lane.remove(); this.lane = undefined;
     if (this.noteBar) this.noteBar.hidden = false;
-    this.laneRoot?.classList.remove("fjg-live-lane-root");
+    this.laneRoot?.classList.remove("fjg-live-lane-root", "fjg-live-inline-wide");
     this.laneRoot?.style.removeProperty("--fjg-live-lane-pane-width");
   }
 
@@ -536,7 +594,7 @@ export class LiveVoiceModal extends Modal {
 
   private removeNoteBar(): void {
     this.noteBar?.remove();
-    this.noteBar = this.barStatus = this.barMute = this.barEnd = this.barNote = undefined;
+    this.noteBar = this.barStatus = this.barChat = this.barMute = this.barEnd = this.barNote = undefined;
   }
 
   override close(): void {
@@ -559,7 +617,7 @@ export class LiveVoiceModal extends Modal {
     if (this.closed) return;
     this.closed = true;
     this.navigationEpoch++;
-    this.unmountMobileLane(); this.stopLane?.(); this.stopLane = undefined;
+    this.unmountWorkspaceLane(); this.stopLane?.(); this.stopLane = undefined;
     this.conversationView?.releaseConversation();
     if (this.chatLeaf?.view === this.conversationView) this.chatLeaf?.detach();
     this.chatLeaf = undefined;
@@ -605,7 +663,7 @@ export class LiveVoiceModal extends Modal {
     }
     this.lastText.appendText(delta);
     while (this.transcript.children.length > 80) this.transcript.firstElementChild?.remove();
-    if (!this.containerEl.classList.contains("fjg-live-mobile")) this.transcript.scrollTop = this.transcript.scrollHeight;
+    if (!this.containerEl.classList.contains("fjg-live-mobile") && !(this.objectiveChat && this.chatLeaf)) this.transcript.scrollTop = this.transcript.scrollHeight;
     else if (this.transcript.parentElement && (!this.sources.childElementCount || speaker === "You")) {
       this.transcript.parentElement.scrollTop = this.transcript.offsetTop + this.transcript.offsetHeight - this.transcript.parentElement.clientHeight;
     }

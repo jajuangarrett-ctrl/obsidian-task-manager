@@ -6,7 +6,7 @@ class Element {
   value = ""; text = ""; hidden = false; disabled = false;
   attributes: Record<string, string> = {}; dataset: Record<string, string> = {};
   classes = new Set<string>();
-  classList = { add: (value: string) => this.classes.add(value), remove: (value: string) => this.classes.delete(value), toggle: (name: string, on: boolean) => on ? this.classes.add(name) : this.classes.delete(name), contains: (name: string) => this.classes.has(name) };
+  classList = { add: (value: string) => this.classes.add(value), remove: (...values: string[]) => values.forEach(value => this.classes.delete(value)), toggle: (name: string, on: boolean) => on ? this.classes.add(name) : this.classes.delete(name), contains: (name: string) => this.classes.has(name) };
   properties = new Map<string, string>();
   style = { setProperty: vi.fn((key: string, value: string) => this.properties.set(key, value)),
     getPropertyValue: (key: string) => this.properties.get(key) ?? "", removeProperty: (key: string) => this.properties.delete(key) };
@@ -84,7 +84,7 @@ class Leaf {
   detach = vi.fn(() => { this.detached = true; if (this.view instanceof LiveConversationView) void this.view.onClose(); });
 }
 function setup(tasks = [task("a", "Budget review")], laneHost = false,
-  options: { peer?: "markdown" | "dashboard" | "app-view"; hidden?: boolean; drawer?: number; occupied?: boolean; setupChat?: () => Promise<void> } = {}) {
+  options: { peer?: "markdown" | "dashboard" | "app-view"; hidden?: boolean; drawer?: number; occupied?: boolean; setupChat?: () => Promise<void>; scope?: boolean; dialog?: boolean } = {}) {
   const plugin = { workspaceService: { refresh: vi.fn(async () => {}), list: vi.fn(() => tasks), getById: vi.fn((id: string) => { const found = tasks.find(t => t.record.task_id === id); if (!found) throw new Error("Missing objective"); return found; }) }, openTask: vi.fn(async () => {}), resolveOpenAiApiKey: vi.fn(async () => "test-key"), settings: { liveBackendModel: "backend-test" } };
   const released = vi.fn();
   const leaves: Leaf[] = [];
@@ -109,7 +109,7 @@ function setup(tasks = [task("a", "Budget review")], laneHost = false,
     const containerEl = nativeRoot.createDiv(); containerEl.hidden = !!options.hidden;
     peer.view = options.peer === "markdown"
       ? { getViewType: () => "markdown", getState: () => ({ file: "Unrelated open note.md" }), containerEl }
-      : { getViewType: () => options.peer === "app-view" ? OBJECTIVES_APP_VIEW : "fjg-task-manager-dashboard", containerEl };
+      : { getViewType: () => options.peer === "app-view" ? OBJECTIVES_APP_VIEW : "fjg-task-manager-dashboard", getState: () => ({ file: "" }), containerEl };
   }
   const workspace = { containerEl, getLeaf: vi.fn((_kind: string) => allocate()),
     getMostRecentLeaf: vi.fn(() => active),
@@ -117,11 +117,17 @@ function setup(tasks = [task("a", "Budget review")], laneHost = false,
     getLeavesOfType: vi.fn((type: string) => leaves.filter(leaf => !leaf.detached && leaf.view.getViewType() === type)),
     createLeafBySplit: vi.fn((_leaf: Leaf, _direction: string, _before: boolean) => allocate()),
     revealLeaf: vi.fn(async (leaf: Leaf) => { active = leaf; }) };
-  const modal = new LiveVoiceModal({ workspace } as never, plugin as never, () => "", released);
+  const host = options.dialog ? documentFixture.body.createDiv({ cls: "fjg-objective-workspace-shell" }) : undefined;
+  const scoped = options.scope ? {
+    objective: { id: tasks[0].record.task_id, observedPath: tasks[0].taskFile.path, title: tasks[0].record.title },
+    workspace: { snapshot: vi.fn(), readSource: vi.fn() },
+    host: host as unknown as HTMLElement,
+  } : undefined;
+  const modal = new LiveVoiceModal({ workspace } as never, plugin as never, () => "", released, scoped);
   modal.open();
   const root = modal.contentEl as unknown as Element;
   const input = root.all().find(el => el.tag === "input")!;
-  return { modal, root, input, plugin, released, workspace, leaves, nextOpen, nativeRoot, peer, setActive: (leaf?: Leaf) => { active = leaf; } };
+  return { modal, root, input, plugin, released, workspace, leaves, nextOpen, nativeRoot, peer, host, allocate, setActive: (leaf?: Leaf) => { active = leaf; } };
 }
 describe("typed messages in the shared voice panel", () => {
   it("opens a composer without connecting, then starts text-only on explicit submit", async () => {
@@ -514,6 +520,90 @@ describe("Talk to Vault native note handoff", () => {
     for (const leaf of leaves) expect(leaf.detach).toHaveBeenCalledOnce();
     expect(barItem("Chat")).toBeUndefined();
     expect(session.end).not.toHaveBeenCalled();
+    modal.close();
+  });
+});
+
+describe("objective-scoped chat beside files", () => {
+  function scopedLayout(width: number, mobile = false, dialog = false) {
+    Object.assign(ui, { width, mobile, deferClose: false, foreignChat: false, modalOpens: 0 });
+    documentFixture.body.empty();
+    documentFixture.activeElement = null;
+    viewport.height = 655;
+    frameCallbacks.clear();
+    return setup(undefined, true, { peer: "dashboard", scope: true, dialog });
+  }
+  const getButton = (el: Element, text: string) => el.all().find(e => e.tag === "button" && e.text === text)!;
+
+  it("docks on desktop and keeps the same read-only session and selected file through minimize and restore", async () => {
+    let callbacks: any;
+    const session = { active: true, acceptingText: true, textOnly: false, dispose: vi.fn(), mute: vi.fn(),
+      end: vi.fn(), start: vi.fn(async () => callbacks.state("connected", "Ready")) };
+    vi.mocked(DashboardLiveSession).mockImplementation(function (_audio, cb) { callbacks = cb; return session as never; });
+    const { modal, root, input, workspace, plugin, nativeRoot, allocate, peer, setActive } = scopedLayout(1380);
+    const originalDashboard = peer!.view;
+    await vi.waitFor(() => expect(nativeRoot!.querySelector(".fjg-live-lane")?.contains(root)).toBe(true));
+    expect(plugin.resolveOpenAiApiKey).not.toHaveBeenCalled();
+    expect(peer!.view).toBe(originalDashboard);
+    await modal.start();
+    expect(vi.mocked(DashboardLiveSession).mock.lastCall?.[2]).toBe(true);
+    const audio = root.querySelector("audio");
+    const file = allocate();
+    file.view = { getViewType: () => "pdf", getState: () => ({ file: "Budget review/Files/Brief.pdf" }), containerEl: nativeRoot!.createDiv() };
+    setActive(file);
+    input.value = "Unsent follow-up";
+    getButton(root, "Minimize chat").handlers.get("click")!();
+    expect(nativeRoot!.querySelector(".fjg-live-lane")).toBeUndefined();
+    expect(workspace.revealLeaf).not.toHaveBeenCalled();
+    expect(session.end).not.toHaveBeenCalled();
+    expect(documentFixture.body.all().some(el => el.text === "Mic live")).toBe(true);
+    callbacks.transcript("Assistant", "Reply received while minimized");
+    await expect(callbacks.execute("read_current_objective", "{}", "a")).resolves.toMatchObject({ title: "Budget review" });
+    await expect(callbacks.execute("set_action_due", "{}", "a")).rejects.toThrow("can only read");
+    getButton(documentFixture.body, "Show chat").handlers.get("click")!();
+    expect(nativeRoot!.querySelector(".fjg-live-lane")?.contains(root)).toBe(true);
+    expect(root.querySelector("audio")).toBe(audio);
+    expect(input.value).toBe("Unsent follow-up");
+    expect(root.all().some(el => el.text === "Reply received while minimized")).toBe(true);
+    expect(session.start).toHaveBeenCalledOnce();
+    expect(file.detach).not.toHaveBeenCalled();
+    modal.close();
+    expect(session.end).toHaveBeenCalledOnce();
+    expect([...nativeRoot!.properties.keys()]).toEqual(["--foreign-layout"]);
+    expect(documentFixture.body.all().some(el => el.text === "Show chat")).toBe(false);
+  });
+
+  it("uses separate folded chat and file tabs without restarting or leaving a split", async () => {
+    const { modal, root, nativeRoot, workspace, input, leaves, peer } = scopedLayout(386, true);
+    await vi.waitFor(() => expect(workspace.revealLeaf).toHaveBeenLastCalledWith(leaves[1]));
+    expect(nativeRoot!.querySelector(".fjg-live-lane")).toBeUndefined();
+    input.value = "Folded draft";
+    getButton(root, "Minimize chat").handlers.get("click")!();
+    expect(workspace.revealLeaf).toHaveBeenLastCalledWith(peer);
+    getButton(documentFixture.body, "Show chat").handlers.get("click")!();
+    expect(workspace.revealLeaf).toHaveBeenLastCalledWith(leaves[1]);
+    expect(input.value).toBe("Folded draft");
+    expect(leaves).toHaveLength(2);
+    modal.close();
+  });
+
+  it("shares the legacy objective dialog, then carries chat to the workspace when the dialog closes", async () => {
+    const { modal, root, nativeRoot, host, workspace, input } = scopedLayout(1220, false, true);
+    await vi.waitFor(() => expect(host!.querySelector(".fjg-live-lane")?.contains(root)).toBe(true));
+    expect(host!.classes.has("fjg-live-inline-wide")).toBe(true);
+    expect(nativeRoot!.querySelector(".fjg-live-lane")).toBeUndefined();
+    input.value = "Same chat";
+    getButton(root, "Minimize chat").handlers.get("click")!();
+    expect(host!.querySelector(".fjg-live-lane")).toBeUndefined();
+    expect(getButton(host!, "Show chat")).toBeDefined();
+    expect(workspace.revealLeaf).not.toHaveBeenCalled();
+    getButton(host!, "Show chat").handlers.get("click")!();
+    expect(host!.querySelector(".fjg-live-lane")?.contains(root)).toBe(true);
+    modal.releaseObjectiveHost(host as never);
+    host!.remove();
+    expect(nativeRoot!.querySelector(".fjg-live-lane")?.contains(root)).toBe(true);
+    expect(input.value).toBe("Same chat");
+    expect(host!.classes.has("fjg-live-inline-wide")).toBe(false);
     modal.close();
   });
 });

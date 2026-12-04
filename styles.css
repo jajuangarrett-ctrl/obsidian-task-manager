@@ -2734,3 +2734,31 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
   padding: 4px 8px; text-align: start; white-space: normal; overflow-wrap: anywhere;
   background: transparent; box-shadow: none; color: var(--text-muted); font-size: var(--font-ui-small);
 }
+
+/* Objective-scoped chat shares the workspace lane. Older objective dialogs can
+   host the same conversation without stacking a second blocking dialog. */
+.fjg-live-pane-content.fjg-live-objective-chat .fjg-live-info { display: block; flex: none; }
+.fjg-live-pane-content.fjg-live-objective-chat .fjg-live-intro { margin: 0; overflow-wrap: anywhere; }
+.fjg-live-pane-content.fjg-live-objective-chat .fjg-live-info .fjg-live-caption { display: none; }
+.fjg-objective-workspace-shell.fjg-live-lane-root { position: relative; min-height: min(600px, 85dvh); }
+.fjg-objective-workspace-shell.fjg-live-inline-wide {
+  padding-left: calc(var(--fjg-live-lane-pane-width, 304px) + var(--size-4-4, 16px));
+}
+.fjg-objective-workspace-shell > .fjg-live-lane {
+  box-sizing: border-box;
+  position: absolute;
+  top: var(--fjg-live-lane-top, 0px);
+  left: var(--fjg-live-lane-left, 0px);
+  display: flex;
+  flex-direction: column;
+  width: var(--fjg-live-lane-pane-width, 100%);
+  height: var(--fjg-live-lane-height, 100%);
+  background: var(--background-primary);
+  border-right: 1px solid var(--background-modifier-border);
+  padding: 8px;
+  container-type: inline-size;
+  overflow: hidden;
+  z-index: 1;
+}
+.fjg-objective-workspace-shell.fjg-live-lane-root:not(.fjg-live-inline-wide) > :not(.fjg-live-lane) { visibility: hidden; }
+.fjg-objective-workspace-shell > .fjg-live-note-bar { position: absolute; bottom: 8px; }

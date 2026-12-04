@@ -1,3 +1,6 @@
+import { LiveVoiceModal } from "../../../apps/obsidian-plugin/src/live-voice-modal.ts";
+import { LiveConversationView } from "../../../apps/obsidian-plugin/src/live-conversation-view.ts";
+import { Platform } from "obsidian";
 import { ObjectiveFileReviewModal } from "../../../apps/obsidian-plugin/src/objective-file-review-ui.ts";
 import { ObjectiveWorkspaceModal } from "../../../apps/obsidian-plugin/src/objective-workspace-modal.ts";
 import { ObjectiveSelection } from "../../../apps/obsidian-plugin/src/objective-selection.ts";
@@ -51,7 +54,7 @@ const holdSave=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{reso
 const gate=async()=>{if(saveGate){const pending=saveGate; await pending.promise;}};
 const finishSave=fail=>{const pending=saveGate; saveGate=undefined;if(fail)pending.reject(new Error("Fixture save failed"));else pending.resolve();};
 const service={
- list:()=>tasks,getById:get,catalog:()=>[],objectiveFiles:id=>get(id).relatedFiles,subtaskFiles:()=>[],projectNames:()=>[],peopleNames:()=>[],refresh:async()=>{},
+ list:()=>tasks,getById:get,startHereFile:()=>null,catalog:()=>[],objectiveFiles:id=>get(id).relatedFiles,subtaskFiles:()=>[],projectNames:()=>[],peopleNames:()=>[],refresh:async()=>{},
  async createTask(p) {const t=make(p.title,p.status,{scheduled_for:p.scheduledFor,subtasks:p.initialActions.map((title,i)=>({id:"a"+i,title,status:"do-soon"})),tags:p.tags},p.destination);tasks.unshift(t);window.fixtureEvents.push({action:"capture",p});return t;},
  async changePlanningDay(id,day,path,prior){
    const t=get(id); if(path!==t.taskFile.path||prior!==(t.record.scheduled_for||""))throw Error("Stale instance");
@@ -89,4 +92,47 @@ const openDelete=(blocked=false)=>new DeleteObjectiveModal(app,{
   blockers:blocked?["Contains another objective"]:[],fingerprint:"synthetic"
 },async confirmation=>record("trash-preview")(confirmation)).open();
 window.focusFixture={addDelegatedAction:()=>{parityTask.record.subtasks.push({id:"delegated",title:"Send agenda to team",status:"delegate",completed:false});view.render();},openDeadline:()=>plugin.openTaskDueDateModal(get("obj_4").record.task_id),convertedTitle:convertedOriginal.record.title,openDelete,day,tomorrow,later,holdSave,finishSave,rerender:()=>view.render(),duplicate:()=>duplicate.add(tasks.find(t=>t.record.title==="Confirm advisor coverage").record.task_id)};
+if (new URL(location.href).searchParams.has("chat")) {
+  const workspaceRoot = document.querySelector(".workspace-split.mod-root");
+  const leaves = [{ view }];
+  let active = leaves[0], chat;
+  Platform.isMobile = new URL(location.href).searchParams.get("chat") !== "desktop";
+  const show = leaf => {
+    active = leaf;
+    leaves.forEach(({view}) => { if (view?.containerEl) view.containerEl.style.display = view !== leaf.view ? "none" : ""; });
+  };
+  Object.assign(app.workspace, {
+    containerEl: workspaceRoot.parentElement,
+    getMostRecentLeaf: () => active,
+    iterateAllLeaves: fn => leaves.forEach(fn),
+    getLeavesOfType: type => leaves.filter(l => l.view?.getViewType() === type),
+    revealLeaf: async leaf => show(leaf),
+    getLeaf: () => {
+      const leaf = { app, containerEl: workspaceRoot.createDiv({cls:"workspace-leaf"}),
+        async setViewState() { this.view = new LiveConversationView(this); await this.view.onOpen(); },
+        async openFile(file) {
+          this.view = {containerEl:this.containerEl,getViewType:()=>"markdown",getState:()=>({file:file.path})};
+          this.containerEl.createEl("h2",{text:file.name}); this.containerEl.createEl("p",{text:"Synthetic file content"});
+          show(this);
+        },
+        detach() { this.view?.onClose?.(); this.containerEl.remove(); leaves.splice(leaves.indexOf(this),1);
+          if (active===this) show(leaves[0]); }
+      };
+      leaf.containerEl.style.display = "none";
+      leaves.push(leaf);
+      return leaf;
+    },
+  });
+  plugin.openObjectiveChat = (id, observedPath, host) => {
+    if (chat) return chat.restore();
+    chat = new LiveVoiceModal(app,plugin,()=>"fixture",()=>{chat=undefined;},{
+      objective:{id,observedPath,title:get(id).record.title},
+      workspace:{},host
+    });
+    chat.open();
+  };
+  plugin.releaseObjectiveChatHost = host => chat?.releaseObjectiveHost(host);
+  window.focusFixture.closeChat = () => chat?.close();
+  window.focusFixture.openWorkspace = () => new ObjectiveWorkspaceModal(app,plugin,parityTask.record.task_id).open();
+}
 view.onOpen().then(()=>{document.body.dataset.fixtureReady="true";}).catch(e=>{document.body.dataset.fixtureError=String(e);throw e;});

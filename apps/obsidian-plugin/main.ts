@@ -1095,17 +1095,19 @@ export default class FjgTaskManagerPlugin extends Plugin {
     }, 500);
   }
 
-  openObjectiveChat(id: string, observedPath: string): void {
+  openObjectiveChat(id: string, observedPath: string, host?: HTMLElement): void {
     try {
       const task = this.workspaceService.getById(id);
       if (task.taskFile.path !== observedPath) throw new Error("This objective moved. Reopen it before starting chat.");
-      this.openLiveVoice(undefined, { id, observedPath, title: task.record.title });
+      this.openLiveVoice(undefined, { id, observedPath, title: task.record.title }, host);
     } catch (error) {
       new Notice(error instanceof Error ? error.message : "Could not open this objective chat.");
     }
   }
 
-  openLiveVoice(context?: () => string, scope?: LiveObjectiveScope): void {
+  releaseObjectiveChatHost(host: HTMLElement): void { this.liveVoiceModal?.releaseObjectiveHost(host); }
+
+  openLiveVoice(context?: () => string, scope?: LiveObjectiveScope, host?: HTMLElement): void {
     if (this.liveVoiceModal) {
       if (!this.liveVoiceModal.matchesObjective(scope)) {
         new Notice("Close the current Talk to Vault conversation before switching what you’re chatting with.");
@@ -1122,7 +1124,7 @@ export default class FjgTaskManagerPlugin extends Plugin {
             active_objectives: this.workspaceService.list().length })
     });
     this.liveVoiceModal = new LiveVoiceModal(this.app, this, describe, () => { this.liveVoiceModal = null; },
-      scope ? { objective: scope, workspace: this.objectiveFilesWorkspace } : undefined);
+      scope ? { objective: scope, workspace: this.objectiveFilesWorkspace, host } : undefined);
     this.liveVoiceModal.open();
   }
 

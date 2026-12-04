@@ -1,3 +1,7 @@
+## 0.30.48
+
+- Open Chat with this objective beside your files on wide layouts. Minimize to browse and restore the same active conversation and draft. The chat remains read-only and scoped to the chosen objective.
+
 ## 0.30.47
 
 - Talk to Vault can set, replace, or explicitly clear the deadline on an existing checklist action without changing the parent objective’s deadline. Chat with this objective stays read-only.
