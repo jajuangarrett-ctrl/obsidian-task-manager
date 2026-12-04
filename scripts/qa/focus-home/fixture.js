@@ -6,7 +6,7 @@ import { ObjectiveWorkspaceModal } from "../../../apps/obsidian-plugin/src/objec
 import { ObjectiveSelection } from "../../../apps/obsidian-plugin/src/objective-selection.ts";
 
 import { DeleteObjectiveModal } from "../../../apps/obsidian-plugin/src/delete-objective-modal.ts";
-import { TaskRelocationModal, TaskDueDateModal } from "../../../apps/obsidian-plugin/src/modals.ts";
+import { TaskRelocationModal, TaskDueDateModal, RenameTaskModal } from "../../../apps/obsidian-plugin/src/modals.ts";
 import { TFile, TFolder } from "obsidian";
 import { TaskDashboardView } from "../../../apps/obsidian-plugin/src/dashboard-view.ts";
 import { localDateKey } from "../../../apps/obsidian-plugin/src/dashboard-date.ts";
@@ -92,7 +92,14 @@ const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:s
     async source=>record("review-source")(source.path)).open();
 },openPeoplePicker:record("people"),
  openTaskFileLocation:record("finder"),showTaskFileLocationInFileFocus:record("reveal"),copyTaskFolderPath:record("copy"),openUpdateModal:record("add-update"),
- openTaskFileModal:record("add-file"),openDeleteObjectiveModal:record("delete-preview"),openArchiveTaskModal:record("complete-confirmation"),openTaskDueDateModal:(id)=>{const {record:r}=get(id);new TaskDueDateModal(app,r.title,r.due,async (due)=>{window.fixtureEvents.push({action:"save-deadline",old:r.due,due});r.due=due;view.render();}).open();},openObjectiveWorkspace:(id,folder,actions)=>{record("files")(id,folder,actions);if(actions)new ObjectiveWorkspaceModal(app,plugin,id,folder,actions).open();},openTaskUpdates:record("updates"),openRenameTaskModal:record("rename"),openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
+ openTaskFileModal:record("add-file"),openDeleteObjectiveModal:record("delete-preview"),openArchiveTaskModal:record("complete-confirmation"),openTaskDueDateModal:(id)=>{const {record:r}=get(id);new TaskDueDateModal(app,r.title,r.due,async (due)=>{window.fixtureEvents.push({action:"save-deadline",old:r.due,due});r.due=due;view.render();}).open();},openObjectiveWorkspace:(id,folder,actions)=>{record("files")(id,folder,actions);if(actions)new ObjectiveWorkspaceModal(app,plugin,id,folder,actions).open();},openTaskUpdates:record("updates"),openRenameTaskModal:(id)=>{
+   record("rename")(id);
+   if(!window.focusFixture.testRenameDialog) return;
+   new RenameTaskModal(app,get(id).record.title,async title=>{
+     if(title==="Conflicting name") throw Error("A file already exists at the destination.");
+     record("rename-submit")(id,title);
+   }).open();
+ },openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
   "02 Programs/Synthetic Program","02 Programs/Synthetic Program/Long Folder Name for Wrapping on Narrow Mobile Screens",
   "03 Areas/Synthetic reference"
 ],async (path)=>record("move")(path)).open(),openTask:record("open"),openObjectiveActionModal:record("add-action")};

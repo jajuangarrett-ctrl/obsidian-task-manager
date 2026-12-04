@@ -637,7 +637,7 @@ export class RenameTaskModal extends Modal {
     this.modalEl.addClass("fjg-rename-task-modal");
     this.setTitle(`Rename ${this.currentTitle}`);
     this.contentEl.createEl("p", {
-      text: "The objective record and its matching objective, update, and file folders will be renamed together. Project, status, due date, update history, and files will stay unchanged.",
+      text: "The whole objective folder moves with its files and actions. Files and subfolders using the old objective title are renamed too. Other names, status, due dates, and file contents stay intact.",
       cls: "fjg-project-picker-intro"
     });
     const error = this.contentEl.createDiv({

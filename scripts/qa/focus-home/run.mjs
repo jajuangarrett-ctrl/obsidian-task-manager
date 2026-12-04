@@ -452,19 +452,34 @@ async function runScenarios(page, out) {
     assert.ok(metrics.inside && metrics.labelsFit,`Card and link labels stay visible at ${viewport}/${pane}: ${JSON.stringify(metrics)}`);
     assert.equal(await convertedCard.getByText("Work continues in the linked action",{exact:true}).isVisible(),true);
   }
+  await page.addStyleTag({content:`
+    .is-mobile .modal button { background: #d5daee !important; height: 44px !important; }
+    .modal { position: fixed; inset: 8px; z-index: 10; padding: 12px; overflow:auto; background: var(--background-secondary); }
+  `});
+  await page.evaluate(()=>{window.focusFixture.testRenameDialog=true;});
   const more=convertedCard.locator(".fjg-task-more > summary");
   await more.click();
   await convertedCard.getByRole("button",{name:`Rename ${convertedTitle}`,exact:true}).click();
   assert.equal(await page.evaluate(()=>window.fixtureEvents.at(-1).action),"rename");
+  const renameDialog=page.getByRole("dialog",{name:`Rename ${convertedTitle}`,exact:true});
+  assert.match(await renameDialog.innerText(),/Files and subfolders using the old objective title/);
+  const renameInput=renameDialog.getByRole("textbox",{name:`New name for ${convertedTitle}`,exact:true});
+  assert.equal(await renameInput.inputValue(),convertedTitle);
+  await renameInput.fill("Conflicting name");
+  await renameDialog.getByRole("button",{name:"Rename Objective",exact:true}).click();
+  assert.match(await renameDialog.getByRole("alert").innerText(),/already exists/);
+  await renameInput.fill("Revised objective title");
+  await renameDialog.getByRole("button",{name:"Rename Objective",exact:true}).click();
+  await renameDialog.waitFor({state:"detached"});
+  const renameEvent=await page.evaluate(()=>window.fixtureEvents.at(-1));
+  assert.equal(renameEvent.action,"rename-submit");
+  assert.equal(renameEvent.args[1],"Revised objective title");
+  await page.evaluate(()=>{window.focusFixture.testRenameDialog=false;});
   await page.locator(".workspace-leaf").evaluate(el=>el.style.removeProperty("width"));
   await page.setViewportSize({width:386,height:678});
   await home.click();await pane1.getByRole("heading",{name:"Today",exact:true,level:2}).waitFor();
   assert.equal(await sectionBar.isVisible(),false,"Returning to Home restores the space-saving default");
   assert.equal(await reveal.evaluate(el=>el===document.activeElement),true);
-  await page.addStyleTag({content:`
-    .is-mobile .modal button { background: #d5daee !important; height: 44px !important; }
-    .modal { position: fixed; inset: 8px; z-index: 10; padding: 12px; overflow:auto; background: var(--background-secondary); }
-  `});
   for(const w of [386,871]){
     await page.setViewportSize({width:w,height:w===386?678:669});
     await row().click();

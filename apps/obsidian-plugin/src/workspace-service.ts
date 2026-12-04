@@ -16,7 +16,6 @@ import {
   isRecognizedTaskStatus,
   isConvertedOriginal,
   parseTaskMarkdown,
-  renameTaskHeading,
   renderTaskMarkdown,
   renderUpdatesMarkdown,
   sanitizeTitleForPath,
@@ -150,7 +149,7 @@ export interface ProjectRenameResult {
 }
 
 interface TaskRenameMove {
-  entry: TFolder;
+  entry: TFile | TFolder;
   from: string;
   to: string;
 }
@@ -620,7 +619,19 @@ export class TaskWorkspaceService {
     };
   }
 
+  private renamingTask = false;
+
   async renameTask(taskId: string, requestedTitle: string): Promise<IndexedTask> {
+    if (this.renamingTask) throw new Error("An objective rename is already running.");
+    this.renamingTask = true;
+    try {
+      return await this.renameTaskTree(taskId, requestedTitle);
+    } finally {
+      this.renamingTask = false;
+    }
+  }
+
+  private async renameTaskTree(taskId: string, requestedTitle: string): Promise<IndexedTask> {
     const task = this.getById(taskId);
     const nextTitle = normalizeTaskTitle(requestedTitle);
     if (!nextTitle) throw new Error("Enter a task name.");
@@ -632,65 +643,174 @@ export class TaskWorkspaceService {
       throw new Error("Choose a task name that differs from the current name.");
     }
 
-    const moves = this.taskRenameMoves(task, nextTitle);
+    const vault = this.app.vault as typeof this.app.vault & { getConfig?(key: string): unknown };
+    if (vault.getConfig?.("alwaysUpdateLinks") === false) {
+      throw new Error("Turn on Obsidian’s Automatically update internal links before renaming.");
+    }
+    const originalPath = task.taskFile.path;
+    const document = parseTaskMarkdown(await vault.read(task.taskFile));
+    await this.checkMoveIdentity(taskId, task.taskFile, originalPath, document.record.task_id);
+    if (document.record.title !== task.record.title) throw new Error("The objective title changed. Refresh and try again.");
+    const linkSettings = vault as typeof vault & { getConfig?(key: string): unknown };
+    if (linkSettings.getConfig?.("alwaysUpdateLinks") === false) {
+      throw new Error("Turn on Obsidian’s Automatically update internal links before renaming.");
+    }
+    const roots = this.taskRenameMoves(task, nextTitle);
+    const loaded = vault.getAllLoadedFiles();
+    if (this.list({ includeArchived: true }).some(other => other.record.task_id !== taskId
+      && roots.some(root => other.taskFile.path.startsWith(root.from + "/")))) {
+      throw new Error("This folder contains another objective. Move that objective separately before renaming.");
+    }
+    const moves = this.objectiveTreeRenameMoves(task, nextTitle, roots, loaded);
+    const pathKey = (path: string) => normalizePath(path).normalize("NFC").toLowerCase();
+    const occupied = new Set(loaded.map(entry => pathKey(entry.path)));
+    const destinations = new Set<string>();
     for (const move of moves) {
-      const destinationEntry = this.app.vault.getAbstractFileByPath(move.to)
-        || await this.app.vault.adapter.stat(move.to);
-      if (destinationEntry) throw new Error(`A task folder already exists at ${move.to}.`);
+      const key = pathKey(move.to);
+      if (destinations.has(key) || occupied.has(key) || await vault.adapter.stat(move.to)) {
+        throw new Error(`A ${move.entry instanceof TFolder ? "task folder" : "file"} already exists at ${move.to}. No files were renamed.`);
+      }
+      destinations.add(key);
     }
 
-    const oldContent = await this.app.vault.read(task.taskFile);
-    const document = parseTaskMarkdown(oldContent);
-    const at = new Date();
+    // Descendants are renamed before their parents; apply those same steps to
+    // saved paths, rather than guessing which names should have been replaced.
+    const rewritePath = (path: string) => {
+      const original = normalizePath(path);
+      const next = moves.reduce((current, move) => replaceVaultPathPrefix(current, move.from, move.to), original);
+      return next === original ? path : next;
+    };
+    const oldFilesRoot = this.relatedFilesPath(task);
+    const newFilesRoot = rewritePath(oldFilesRoot);
+    const expectedTaskPath = rewritePath(originalPath);
+    const expectedUpdatesPath = task.updatesFile && rewritePath(task.updatesFile.path);
+    const refs = this.list({ includeArchived: true }).filter(other => other.record.task_id !== taskId
+      && other.record.related_files.some(path => rewritePath(path) !== path));
+    const at = new Date().toISOString();
     const completed: TaskRenameMove[] = [];
+    const writes: Array<{file: TFile; before: string; after: string}> = [];
+    const write = async (file: TFile, id: string, patch: (content: string, record: TaskRecord) => string) => {
+      let change: (typeof writes)[number] | undefined;
+      await vault.process(file, content => {
+        const { record } = parseTaskMarkdown(content);
+        if (record.task_id !== id) throw new Error("An objective changed identity during the rename.");
+        const after = patch(content, record);
+        if (after !== content) change = {file, before: content, after};
+        return after;
+      });
+      if (change) writes.push(change);
+    };
     try {
       for (const move of moves) {
-        await this.app.vault.rename(move.entry, move.to);
+        if (vault.getAbstractFileByPath(move.from) !== move.entry
+          || vault.getAbstractFileByPath(move.to) || await vault.adapter.stat(move.to)) {
+          throw new Error(`A file or folder changed during the rename: ${move.from}.`);
+        }
+        await this.app.fileManager.renameFile(move.entry, move.to);
         completed.push(move);
       }
-      const location = task.taskFile.parent?.path;
-      if (!location) throw new Error(`Task location could not be resolved: ${task.record.title}`);
-      const relatedFiles = document.record.related_files.map((path) => {
-        return moves.reduce(
-          (current, move) => replaceVaultPathPrefix(current, move.from, move.to),
-          path
-        );
+      await write(task.taskFile, taskId, (content, record) => {
+        if (record.title !== document.record.title) throw new Error("The objective title was edited during the rename.");
+        const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?=\r?\n|$)/);
+        if (!frontmatter) throw new Error("Objective frontmatter is missing.");
+        const meta = YAML.parseDocument(frontmatter[1]);
+        if (meta.errors.length) throw new Error("Objective frontmatter is invalid.");
+        meta.set("title", nextTitle);
+        meta.set("location", parentFolderPath(expectedTaskPath));
+        meta.set("related_files", record.related_files.map(rewritePath));
+        meta.set("updated_at", at);
+        // Patch only the changed folder field, keeping custom action metadata intact.
+        const actions = meta.get("subtasks");
+        if (YAML.isSeq(actions)) {
+          for (const action of actions.items) {
+            if (!YAML.isMap(action)) continue;
+            const folder = action.get("attachment_folder");
+            if (typeof folder !== "string" || !/^Subtasks\/[^/\\]+$/.test(folder)) continue;
+            const next = rewritePath(`${oldFilesRoot}/${folder}`).slice(newFilesRoot.length + 1);
+            if (folder !== next) action.set("attachment_folder", next);
+          }
+        }
+        const suffix = content.slice(frontmatter[0].length);
+        const leading = suffix.match(/^\s*/)?.[0] || "";
+        const heading = `# ${record.title}`;
+        // Only change the standard top heading, not mentions elsewhere in the note.
+        const body = suffix.slice(leading.length);
+        const nextBody = body.startsWith(heading) && /^(?:\r?\n|$)/.test(body.slice(heading.length))
+          ? `# ${nextTitle}${body.slice(heading.length)}` : body;
+        return `---\n${meta.toString()}---${leading}${nextBody}`;
       });
-      const nextRecord = updateTaskFields(document.record, {
-        title: nextTitle,
-        location,
-        related_files: relatedFiles
-      }, at);
-      await this.app.vault.modify(
-        task.taskFile,
-        renderTaskMarkdown(
-          nextRecord,
-          renameTaskHeading(document.body, document.record.title, nextTitle)
-        )
-      );
+      for (const other of refs) {
+        await write(other.taskFile, other.record.task_id, (content, record) => {
+          const paths = record.related_files.map(rewritePath);
+          return paths.some((path, i) => path !== record.related_files[i])
+            ? patchConversionMetadata(content, {related_files: paths, updated_at: at}) : content;
+        });
+      }
+      await this.refresh();
+      const result = this.getById(taskId);
+      if (result.taskFile.path !== expectedTaskPath || result.record.title !== nextTitle
+        || result.updatesFile?.path !== expectedUpdatesPath) {
+        throw new Error("The renamed objective and its update note did not re-index together.");
+      }
+      return result;
     } catch (error) {
       const rollbackErrors: string[] = [];
-      try {
-        await this.app.vault.modify(task.taskFile, oldContent);
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
+      for (const change of writes.reverse()) {
+        try {
+          await vault.process(change.file, current => {
+            if (current !== change.after) throw new Error(`Concurrent edit in ${change.file.path}.`);
+            return change.before;
+          });
+        } catch (rollbackError) { rollbackErrors.push(String(rollbackError)); }
       }
       for (const move of completed.reverse()) {
         try {
-          await this.app.vault.rename(move.entry, move.from);
-        } catch (rollbackError) {
-          rollbackErrors.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
-        }
+          if (vault.getAbstractFileByPath(move.to) !== move.entry
+            || vault.getAbstractFileByPath(move.from) || await vault.adapter.stat(move.from)) {
+            throw new Error(`Cannot restore ${move.from} safely.`);
+          }
+          await this.app.fileManager.renameFile(move.entry, move.from);
+        } catch (rollbackError) { rollbackErrors.push(String(rollbackError)); }
       }
-      await this.refresh();
+      try { await this.refresh(); } catch (rollbackError) { rollbackErrors.push(String(rollbackError)); }
       if (rollbackErrors.length) {
         throw new Error(`Task rename failed and rollback needs attention: ${rollbackErrors.join("; ")}`);
       }
       throw new Error(`Task rename failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
 
-    await this.refresh();
-    return this.getById(taskId);
+  private objectiveTreeRenameMoves(
+    task: IndexedTask, nextTitle: string, roots: TaskRenameMove[], loaded: ReturnType<App["vault"]["getAllLoadedFiles"]>
+  ): TaskRenameMove[] {
+    const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const prior = [...new Set([task.record.title, sanitizeTitleForPath(task.record.title)])]
+      .filter(Boolean).sort((a, b) => b.length - a.length).map(escape).join("|");
+    const oldName = new RegExp(`(^|[^\\p{L}\\p{N}])(?:${prior})(?![\\p{L}\\p{N}])`, "giu");
+    const fixedFolders = new Set(["files", "tasks", "updates", "subtasks", "attachments"]);
+    const moves: TaskRenameMove[] = [];
+    for (const entry of loaded) {
+      if (!(entry instanceof TFile || entry instanceof TFolder)
+        || !roots.some(root => entry.path.startsWith(root.from + "/"))) continue;
+      let name: string;
+      if (entry === task.taskFile) {
+        if (!namedStem(entry.name, "Task")) continue; // Keep legacy filenames readable by older clients.
+        name = objectiveFileName(nextTitle, "Task");
+      } else if (entry === task.updatesFile) {
+        if (!namedStem(entry.name, "Updates")) continue;
+        name = objectiveFileName(nextTitle, "Updates");
+      } else {
+        if (entry instanceof TFolder && fixedFolders.has(entry.name.toLowerCase())) continue;
+        const stem = entry instanceof TFile ? entry.basename : entry.name;
+        name = stem.replace(oldName, (_match, prefix: string) => prefix + nextTitle);
+        if (name === stem) continue;
+        if (entry instanceof TFile && entry.extension) name += "." + entry.extension;
+      }
+      if (name === entry.name) continue;
+      if (new TextEncoder().encode(name).length > 255) throw new Error(`The new name is too long for ${entry.name}.`);
+      moves.push({entry, from: entry.path, to: normalizePath(`${parentFolderPath(entry.path)}/${name}`)});
+    }
+    return [...moves.sort((a, b) => b.from.split("/").length - a.from.split("/").length), ...roots];
   }
 
   copyFolderForTask(taskId: string): TaskCopyFolder {

@@ -166,7 +166,7 @@ and provides **Reopen to Do First**.
 
 Each active task row includes an inline due-date action beside its project, update, and archive controls. It shows the current `YYYY-MM-DD` value or **Add due date**, then opens a native date picker where the date can be saved or cleared. The task note and update history are refreshed immediately after the change.
 
-Use **Rename** on a task row to change the task name and its storage paths together. Standard workspaces rename the matching `Tasks`, `Updates`, and `Files` task folders; relocated workspaces rename the complete task bundle. The plugin rejects unsafe or colliding names, updates title, location, heading, and related-file metadata, and restores the original folders and task record if any step fails.
+Use **Rename** in the objective’s More menu (or **Rename Objective** in the command palette with its note open). Standard workspaces rename the matching `Tasks`, `Updates`, and `Files` folders; relocated workspaces rename the whole objective bundle. Readable Objective and Updates notes and descendants containing the full old title are renamed; legacy `task.md` and `updates.md`, structural folders, and names unrelated to the title stay unchanged. Obsidian’s **Automatically update internal links** must be enabled. The plugin remaps objective and action file paths, rejects name collisions before renaming, and attempts to restore the original names and records if an operation fails. External URLs and literal paths outside Obsidian are not updated.
 
 Changing a task's project updates only its project tag and readable project
 label. The complete workspace stays exactly where it is, including tasks that

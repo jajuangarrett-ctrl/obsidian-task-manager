@@ -1,3 +1,7 @@
+## 0.30.50
+
+- Rename objective folders, readable Objective and Updates notes, and nested names that contain the old title in one operation. Keep attachments with independent names, remap action and related-file paths, and use Obsidian’s link-aware renames. Check for collisions and restore names and metadata on failure.
+
 ## 0.30.49
 
 - Add **Reorder actions** to objective checklists. Choose an action’s position and save from Home, All or the App View. Hidden actions keep their places. Dates, statuses, notes, and files are unchanged.

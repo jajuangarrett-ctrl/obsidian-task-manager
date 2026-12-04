@@ -74,6 +74,9 @@ import { createTaskRecord, parseTaskMarkdown, renderTaskMarkdown, renderUpdatesM
 class MockVault {
   private readonly entries = new Map<string, InstanceType<typeof obsidianMock.MockTFile> | InstanceType<typeof obsidianMock.MockTFolder>>();
   failNextRenameTarget = "";
+  linkAwareRenames: Array<{from: string; to: string}> = [];
+  autoUpdateLinks = true;
+  getConfig(key: string) { return key === "alwaysUpdateLinks" ? this.autoUpdateLinks : undefined; }
   failNextWriteTarget = "";
   failNextFolderTarget = "";
   failRemovePath = "";
@@ -209,7 +212,10 @@ function createService(readableForNewObjectives = false) {
   const app = {
     vault,
     fileManager: {
-      renameFile: (file: InstanceType<typeof obsidianMock.MockTFile> | InstanceType<typeof obsidianMock.MockTFolder>, target: string) => file instanceof obsidianMock.MockTFolder ? vault.rename(file, target) : vault.renameFile(file, target)
+      renameFile: async (file: InstanceType<typeof obsidianMock.MockTFile> | InstanceType<typeof obsidianMock.MockTFolder>, target: string) => {
+        vault.linkAwareRenames.push({from: file.path, to: target});
+        return file instanceof obsidianMock.MockTFolder ? vault.rename(file, target) : vault.renameFile(file, target);
+      }
     }
   };
   const settings = {
@@ -927,6 +933,103 @@ describe("TaskWorkspaceService project-centered moves", () => {
       "03 Areas/Career/Career Tasks/Renamed relocated task/Files/Relocated evidence.md"
     )).not.toBeNull();
     expect(await vault.read(renamed.updatesFile as never)).toBe(updatesBefore);
+  });
+
+  it.each([false, true])("renames readable notes, nested files and action folders (relocated=%s) without renaming unrelated items", async (relocate) => {
+    const { service, vault } = createService(true);
+    await service.initialize();
+    const id = "tsk_recursive_rename";
+    await service.createTask({ taskId: id, title: "Fall 2026 Plan", status: "waiting", due: "2026-12-07" });
+    if (relocate) {
+      await vault.createFolder("03 Areas");
+      await vault.createFolder("03 Areas/Career");
+      await service.relocateTask(id, "03 Areas/Career");
+    }
+    const action = await service.addSubtask(id, "Fall 2026 Plan evidence", {status:"delegate", due:"2026-12-08"});
+    const oldAction = service.subtaskFolder(id, action.id);
+    const nested = `${oldAction}/Notes for Fall 2026 Plan`;
+    await vault.createFolder(nested);
+    const attachment = await vault.create(`${nested}/FALL 2026 PLAN slides.pdf`, "Original attachment data");
+    const unaffected = await vault.create(`${nested}/Reference.txt`, "Independent name");
+    const similar = await vault.create(`${nested}/Fall 2026 Planner.txt`, "Not the full title");
+    const external = await vault.create("Fall 2026 Plan.docx", "Outside the objective");
+    const taskFile = service.getById(id).taskFile as never;
+    const before = parseTaskMarkdown(await vault.read(taskFile));
+    await vault.modify(taskFile, renderTaskMarkdown({...before.record, related_files:[attachment.path, external.path]}, before.body)
+      .replace(/^---\n/, "---\ncustom_ownership: keep-me\n")
+      .replace(/(attachment_folder:[^\n]+)/, "$1\n    custom_action_field: preserve-this"));
+    const oldUpdates = service.getById(id).updatesFile as never;
+    const updatesText = await vault.read(oldUpdates);
+    const other = await service.createTask({taskId:"tsk_referring_objective", title:"Referring objective"});
+    const otherFile = other.taskFile as never;
+    const otherDoc = parseTaskMarkdown(await vault.read(otherFile));
+    const oldAttachment = attachment.path;
+    await vault.modify(otherFile, renderTaskMarkdown({...otherDoc.record, related_files:[oldAttachment]}, otherDoc.body));
+    await service.refresh();
+    vault.linkAwareRenames = [];
+    const renamed = await service.renameTask(id, "Spring 2027 Plan");
+    const nextAction = service.subtaskFolder(id, action.id);
+    expect(nextAction).toBe(oldAction.replaceAll("Fall 2026 Plan","Spring 2027 Plan").replace("fall-2026-plan","spring-2027-plan"));
+    expect(attachment.path).toBe(`${nextAction}/Notes for Spring 2027 Plan/Spring 2027 Plan slides.pdf`);
+    expect(unaffected.name).toBe("Reference.txt");
+    expect(similar.name).toBe("Fall 2026 Planner.txt");
+    expect(external.path).toBe("Fall 2026 Plan.docx");
+    expect(await vault.read(attachment)).toBe("Original attachment data");
+    expect(renamed.taskFile.name).toBe("Spring 2027 Plan - Objective.md");
+    expect(renamed.updatesFile?.name).toBe("Spring 2027 Plan - Updates.md");
+    expect(await vault.read(renamed.updatesFile as never)).toBe(updatesText);
+    expect(renamed.record).toMatchObject({task_id:id,status:"waiting",due:"2026-12-07",
+      related_files:[attachment.path,external.path],subtasks:[{id:action.id,status:"delegate",due:"2026-12-08"}]});
+    expect(await vault.read(renamed.taskFile as never)).toContain("custom_ownership: keep-me");
+    expect(await vault.read(renamed.taskFile as never)).toContain("custom_action_field: preserve-this");
+    expect(service.getById(other.record.task_id).record.related_files).toEqual([attachment.path]);
+    expect(vault.getAbstractFileByPath(oldAttachment)).toBeNull();
+    expect(vault.linkAwareRenames).toContainEqual({from:oldAttachment,to:`${nested}/Spring 2027 Plan slides.pdf`});
+  });
+
+  it("aborts before moving anything when a descendant would collide or internal links are disabled", async () => {
+    const { service, vault } = createService(true);
+    await service.initialize();
+    const id = "tsk_collision_desc";
+    const task = await service.createTask({taskId:id,title:"Alpha Plan"});
+    const files = service.copyFolderForTask(id).folderPath;
+    const original = await vault.create(`${files}/Alpha Plan slides.pdf`,"original");
+    const existing = await vault.create(`${files}/BRAVO PLAN slides.pdf`,"occupied");
+    await expect(service.renameTask(id,"Bravo Plan")).rejects.toThrow("already exists");
+    expect(vault.linkAwareRenames).toHaveLength(0);
+    expect(original.name).toBe("Alpha Plan slides.pdf");
+    expect(existing.name).toBe("BRAVO PLAN slides.pdf");
+    vault.autoUpdateLinks = false;
+    await expect(service.renameTask(id,"Delta Plan")).rejects.toThrow("Automatically update internal links");
+    expect(vault.linkAwareRenames).toHaveLength(0);
+    expect(service.getById(id).taskFile.path).toBe(task.taskFile.path);
+  });
+
+  it("rolls the entire tree and metadata back if a referring objective cannot be updated", async () => {
+    const { service, vault } = createService(true);
+    await service.initialize();
+    const id = "tsk_recursive_rollback";
+    const task = await service.createTask({taskId:id,title:"Original Plan"});
+    const other = await service.createTask({taskId:"tsk_referencing_rollback",title:"Another objective"});
+    const files = service.copyFolderForTask(id).folderPath;
+    await vault.createFolder(`${files}/Original Plan notes`);
+    const file = await vault.create(`${files}/Original Plan notes/Original Plan.pdf`,"keep original bytes");
+    const from = file.path;
+    const note = task.taskFile as never;
+    const notePath = task.taskFile.path;
+    const otherFile = other.taskFile as never;
+    const otherDoc = parseTaskMarkdown(await vault.read(otherFile));
+    await vault.modify(otherFile,renderTaskMarkdown({...otherDoc.record,related_files:[from]}, otherDoc.body));
+    await service.refresh();
+    const noteText = await vault.read(note);
+    vault.failNextWriteTarget = other.taskFile.path;
+    await expect(service.renameTask(id,"Revised Plan")).rejects.toThrow("Simulated write failure");
+    expect(file.path).toBe(from);
+    expect(await vault.read(file)).toBe("keep original bytes");
+    expect(await vault.read(note)).toBe(noteText);
+    expect(service.getById(id).taskFile.path).toBe(notePath);
+    expect(service.getById(other.record.task_id).record.related_files).toEqual([from]);
+    expect(vault.getAllLoadedFiles().some(entry => entry.path.includes("Revised Plan"))).toBe(false);
   });
 
   it("rejects empty, unsafe, too-long, same, and colliding task names before moving files", async () => {
