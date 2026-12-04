@@ -52,7 +52,7 @@ describe("objective file review controls", () => {
 });
 
 const target = { id: "fixture-only", observedPath: "Objectives/Fixture/Fixture.md" };
-const changes = { added: ["Subfolder/fixture.md"], changed: [], removed: [] };
+const changes = { added: ["Subfolder/fixture.md", "other.file"], changed: [], removed: [] };
 const sources = [
   { id: "s1", path: "Subfolder/fixture.md", state: "included" },
   { id: "s2", path: "other.file", state: "unsupported" },
@@ -72,16 +72,16 @@ const saved = {
   // The UI only receives a validated saved-view projection; the storage-only fields are not used.
 } as unknown as SavedObjectiveReview;
 
-function modalFixture(mode: "review" | "view" = "review", overrides: Partial<{ preview: typeof plan; failure: Error }> = {}) {
+function modalFixture(mode: "review" | "view" = "review", overrides: Partial<{ preview: typeof plan; failure: Error; saved: SavedObjectiveReview; openSource: (source: typeof sources[number]) => Promise<void> }> = {}) {
   const service = {
     prepare: vi.fn(async () => overrides.preview ?? plan),
-    view: vi.fn(async () => saved),
+    view: vi.fn(async () => overrides.saved ?? saved),
     run: vi.fn(async () => {
       if (overrides.failure) throw overrides.failure;
       return { kind: "saved" as const, review: saved };
     }),
   };
-  const modal = new ObjectiveFileReviewModal({} as never, service, target, mode);
+  const modal = new ObjectiveFileReviewModal({} as never, service, target, mode, overrides.openSource as never);
   const content = new FakeElement();
   Object.assign(modal, { contentEl: content, modalEl: new FakeElement() });
   modal.onOpen();
@@ -109,11 +109,44 @@ describe("ObjectiveFileReviewModal", () => {
     expect(service.prepare).not.toHaveBeenCalled();
     expect(service.run).not.toHaveBeenCalled();
     const headings = content.all().filter(el => el.tag === "h3").map(el => el.text);
-    expect(headings).toEqual(["Next steps", "Analysis", "Coverage and sources"]);
+    expect(headings).toEqual(["Where this stands", "Next steps", "All suggested next steps", "Analysis", "Coverage and sources"]);
     expect(content.label(unsafeText).tag).toBe("p");
     expect(content.all().some(el => ["img", "script", "a"].includes(el.tag))).toBe(false);
-    expect(content.label("Sources: Subfolder/fixture.md")).toBeDefined();
+    expect(content.label("Show details").attrs.open).toBeUndefined();
+    expect(content.label("Subfolder/fixture.md")).toBeDefined();
+    expect(content.label("1 of 2 files couldn’t be reviewed. See coverage in Show details.")).toBeDefined();
+    expect(content.all().some(el => el.text.includes("Not established"))).toBe(false);
     expect(content.label("other.file · Unsupported format")).toBeDefined();
+  });
+
+  it("leads with updates supported by changed files and keeps all steps in details", async () => {
+    const legacy = { kind: "fact" as const, text: "An old update", evidence: ["unchanged"] };
+    const current = { kind: "fact" as const, text: "New approval received", evidence: ["s1"] };
+    const step = saved.report.nextSteps[0];
+    const review = { ...saved, changes: { added: [], changed: [sources[0].path], removed: [] },
+      report: { ...saved.report, status: [current], updates: [legacy, current], nextSteps:
+        Array.from({ length: 4 }, (_, i) => ({ ...step, text: `Step ${i + 1}`,
+          owner: i === 0 ? "Example owner" : "", due: "" })),
+      },
+    };
+    const openSource = vi.fn(async () => {});
+    const { content, modal, service } = modalFixture("view", { saved: review, openSource });
+    await vi.waitFor(() => expect(content.label("What changed")).toBeDefined());
+    const overview = content.children.filter(el => el.tag === "section");
+    expect(overview.map(el => el.children[0].text)).toEqual(["What changed", "Where this stands", "Next steps"]);
+    expect(overview[0].label("New approval received")).toBeDefined();
+    expect(overview[0].label("An old update")).toBeUndefined();
+    expect(overview[2].label("Step 4")).toBeUndefined();
+    expect(content.label("Show details")).toBeDefined();
+    expect(content.label("Step 4")).toBeDefined();
+    expect(overview[2].label("Owner: Example owner")).toBeDefined();
+    const source = content.all().find(el => el.attrs["aria-label"] === "Open source: Subfolder/fixture.md")!;
+    source.click(false);
+    expect(openSource).not.toHaveBeenCalled();
+    source.click();
+    await vi.waitFor(() => expect(modal.close).toHaveBeenCalledOnce());
+    expect(openSource).toHaveBeenCalledExactlyOnceWith(sources[0]);
+    expect(service.run).not.toHaveBeenCalled();
   });
 
   it("loads the previous review on no-op without invoking run", async () => {

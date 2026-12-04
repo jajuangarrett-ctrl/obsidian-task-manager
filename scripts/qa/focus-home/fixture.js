@@ -1,3 +1,4 @@
+import { ObjectiveFileReviewModal } from "../../../apps/obsidian-plugin/src/objective-file-review-ui.ts";
 import { ObjectiveWorkspaceModal } from "../../../apps/obsidian-plugin/src/objective-workspace-modal.ts";
 import { ObjectiveSelection } from "../../../apps/obsidian-plugin/src/objective-selection.ts";
 
@@ -61,7 +62,20 @@ const service={
  async updateSubtask(id,a,patch){await gate();const r=get(id).record;const action=r.subtasks.find(x=>x.id===a);Object.assign(action,patch);action.completed=action.status==="completed";window.fixtureEvents.push({action:"save-action",patch,parentDue:r.due});},
 };
 const record=(name)=>(...args)=>window.fixtureEvents.push({action:name,args});
-const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox",hideCompletedActions:localStorage.getItem("hideCompletedActions")==="true", hideDelegatedActions:localStorage.getItem("hideDelegatedActions")==="true"},saveSettings:async()=>{ for(const key of ["hideCompletedActions","hideDelegatedActions"]) localStorage.setItem(key,String(plugin.settings[key])); },refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openObjectiveFileReview:record("review"),openPeoplePicker:record("people"),
+const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox",hideCompletedActions:localStorage.getItem("hideCompletedActions")==="true", hideDelegatedActions:localStorage.getItem("hideDelegatedActions")==="true"},saveSettings:async()=>{ for(const key of ["hideCompletedActions","hideDelegatedActions"]) localStorage.setItem(key,String(plugin.settings[key])); },refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openObjectiveFileReview:(id, observedPath, mode)=>{
+  record("review")(id,observedPath,mode);
+  if(mode!=="view" || id!==parityTask.record.task_id)return;
+  const fact=(text)=>({text,kind:"fact",evidence:["s1"]});
+  const saved={reviewedAt:"2026-12-03T16:00:00Z",model:"gpt-6.2-sol",
+    changes:{added:[],changed:["Reports/Synthetic briefing.md"],removed:[]},
+    sources:[{id:"s1",path:"Reports/Synthetic briefing.md",state:"included"},{id:"s2",path:"skipped.bin",state:"unsupported"}],
+    report:{goal:[],status:[fact("Advisor coverage confirmed for two locations.")],
+      updates:[fact("A third location requested coverage.")],analysis:[fact("Synthetic cross-file analysis.")],
+      blockers:[fact("Room assignment is pending.")],decisions:[],gaps:[],
+      nextSteps:Array.from({length:4},(_,i)=>({...fact("Suggested action "+(i+1)),kind:"recommendation",owner:i===0?"Example advisor":"",due:"",rationale:"Check the staffing memo."}))}};
+  new ObjectiveFileReviewModal(app,{view:async()=>saved},{id,observedPath},mode,
+    async source=>record("review-source")(source.path)).open();
+},openPeoplePicker:record("people"),
  openTaskFileLocation:record("finder"),showTaskFileLocationInFileFocus:record("reveal"),copyTaskFolderPath:record("copy"),openUpdateModal:record("add-update"),
  openTaskFileModal:record("add-file"),openDeleteObjectiveModal:record("delete-preview"),openArchiveTaskModal:record("complete-confirmation"),openTaskDueDateModal:(id)=>{const {record:r}=get(id);new TaskDueDateModal(app,r.title,r.due,async (due)=>{window.fixtureEvents.push({action:"save-deadline",old:r.due,due});r.due=due;view.render();}).open();},openObjectiveWorkspace:(id,folder,actions)=>{record("files")(id,folder,actions);if(actions)new ObjectiveWorkspaceModal(app,plugin,id,folder,actions).open();},openTaskUpdates:record("updates"),openRenameTaskModal:record("rename"),openTaskRelocationModal:()=>new TaskRelocationModal(app,"Synthetic objective","08 Tasks/Inbox/Files",[
   "02 Programs/Synthetic Program","02 Programs/Synthetic Program/Long Folder Name for Wrapping on Narrow Mobile Screens",

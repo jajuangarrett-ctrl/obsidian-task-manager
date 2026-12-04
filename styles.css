@@ -2483,6 +2483,24 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-objective-review-details summary { cursor: pointer; padding-block: 6px; }
 .fjg-objective-review-modal-actions { margin-block: 12px 2px; }
 
+.fjg-objective-review-content .fjg-review-brief {
+  padding-block: 8px; border-block-start: 1px solid var(--background-modifier-border); margin-block: 0;
+}
+.fjg-objective-review-content .fjg-review-brief-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  line-height: 1.45; margin-block: 3px 5px;
+}
+.fjg-objective-review-content .fjg-review-short-steps > li { margin-block: 5px 7px; }
+.fjg-objective-review-content .fjg-review-blocker,
+.fjg-objective-review-content .fjg-review-coverage-alert { color: var(--text-warning, var(--text-normal)); }
+.fjg-objective-review-content .fjg-review-full > summary {
+  min-height: 44px; padding-block: 11px; font-weight: 600;
+}
+.fjg-objective-review-content .fjg-review-source-button {
+  min-height: 44px; height: auto; max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere;
+  text-align: start; color: var(--text-accent); margin-block: 2px;
+}
+
 /* Focus Lists is the Home view. Legacy dashboard styling remains scoped to All. */
 .fjg-task-dashboard.fjg-task-dashboard-focus {
   --focus-accent: #2465cf;

@@ -100,6 +100,7 @@ export class ObjectiveFileReviewModal extends Modal {
     private readonly service: ReviewService,
     private readonly target: ReviewTarget,
     private readonly mode: ObjectiveFileReviewMode,
+    private readonly openSource?: (source: ReviewSource) => Promise<void>,
   ) { super(app); }
 
   onOpen(): void {
@@ -241,25 +242,108 @@ export class ObjectiveFileReviewModal extends Modal {
       text: Number.isFinite(time.getTime()) ? `Last reviewed ${time.toLocaleString()}` : "Last review time unavailable",
       cls: "fjg-objective-review-meta",
     });
-    if (this.mode === "view") this.contentEl.createEl("p", { text: "This is the saved review, not a live check of your files.", cls: "fjg-objective-review-meta" });
     if (saved.model) meta.createEl("span", { text: ` · ${saved.model === "gpt-6.2-sol" ? REVIEW_MODEL_DISPLAY : saved.model === "local-coverage" ? "Local coverage only" : saved.model}` });
-    const names = new Map(saved.sources.map(source => [source.id, source.path]));
-    this.renderFacts(this.contentEl, "Next steps", saved.report.nextSteps, names, true);
-    this.renderFacts(this.contentEl, "Analysis", saved.report.analysis, names);
-    this.renderFacts(this.contentEl, "Goal", saved.report.goal, names);
-    this.renderFacts(this.contentEl, "Current status", saved.report.status, names);
-    this.renderFacts(this.contentEl, "Updates", saved.report.updates, names);
-    this.renderFacts(this.contentEl, "Blockers", saved.report.blockers, names);
-    this.renderFacts(this.contentEl, "Decisions", saved.report.decisions, names);
-    this.renderFacts(this.contentEl, "Gaps and open questions", saved.report.gaps, names);
-    this.renderCoverage(this.contentEl, saved.sources);
-    this.renderChanges(this.contentEl, saved.changes);
+    const excluded = saved.sources.filter(source => source.state !== "included").length;
+    if (excluded || !saved.sources.length) {
+      this.contentEl.createEl("p", {
+        text: excluded ? `${excluded} of ${saved.sources.length} files couldn’t be reviewed. See coverage in Show details.`
+          : "No source files were available for this review.",
+        cls: "fjg-review-coverage-alert",
+      });
+    }
+    const { report, changes } = saved;
+    const newPaths = new Set([...changes.added, ...changes.changed]);
+    const newIds = new Set(saved.sources.filter(source => newPaths.has(source.path)).map(source => source.id));
+    const incremental = Boolean(changes.changed.length || changes.removed.length ||
+      (changes.added.length && saved.sources.some(source => !newPaths.has(source.path))));
+    const recent = report.updates.filter(update => update.evidence.some(id => newIds.has(id)));
+    const renderUpdates = () => {
+      if (!incremental && !report.updates.length) return;
+      const section = this.contentEl.createEl("section", { cls: "fjg-objective-review-section fjg-review-brief" });
+      section.createEl("h3", { text: incremental ? "What changed" : "Key update" });
+      if (incremental && !recent.length) section.createEl("p", {
+        text: "The saved review doesn’t identify a specific objective update from the changed files.",
+      });
+      else this.renderBriefFact(section, (incremental ? recent : report.updates)[0]);
+    };
+    if (incremental) renderUpdates();
+    const standing = this.contentEl.createEl("section", { cls: "fjg-objective-review-section fjg-review-brief" });
+    standing.createEl("h3", { text: "Where this stands" });
+    const current = report.status[0] ?? report.goal[0];
+    if (current) this.renderBriefFact(standing, current);
+    else standing.createEl("p", { text: "The available files don’t establish the current status." });
+    if (report.blockers[0]) {
+      standing.createEl("strong", { text: "Blocker to check", cls: "fjg-review-blocker" });
+      this.renderBriefFact(standing, report.blockers[0]);
+    }
+    const steps = this.contentEl.createEl("section", { cls: "fjg-objective-review-section fjg-review-brief" });
+    steps.createEl("h3", { text: "Next steps" });
+    if (report.nextSteps.length) {
+      steps.createEl("p", { text: "AI suggestions only. No actions were added or reassigned.", cls: "fjg-objective-review-meta" });
+      const list = steps.createEl("ol", { cls: "fjg-objective-review-facts fjg-review-short-steps" });
+      for (const step of report.nextSteps.slice(0, 3)) {
+        const item = list.createEl("li");
+        this.renderBriefFact(item, step, false);
+        this.renderStepMetadata(item, step);
+      }
+    } else steps.createEl("p", { text: "No supported next steps were identified." });
+    if (!incremental) renderUpdates();
+
+    const details = this.contentEl.createEl("details", { cls: "fjg-objective-review-details fjg-review-full" });
+    details.createEl("summary", { text: "Show details" });
+    if (this.mode === "view") details.createEl("p", { text: "This is the saved review, not a live check of your files.", cls: "fjg-objective-review-meta" });
+    const names = new Map(saved.sources.filter(source => source.state === "included").map(source => [source.id, source]));
+    this.renderFacts(details, "All suggested next steps", report.nextSteps, names, true);
+    this.renderFacts(details, "Analysis", report.analysis, names);
+    this.renderFacts(details, "Goal", report.goal, names);
+    this.renderFacts(details, "Current status", report.status, names);
+    this.renderFacts(details, "Updates", report.updates, names);
+    this.renderFacts(details, "Blockers", report.blockers, names);
+    this.renderFacts(details, "Decisions", report.decisions, names);
+    this.renderFacts(details, "Gaps and open questions", report.gaps, names);
+    this.renderCoverage(details, saved.sources, true);
+    this.renderChanges(details, changes);
     this.button(this.controls(), "Close", () => this.close());
+  }
+
+  private renderStepMetadata(parent: HTMLElement, step: ReviewStep): void {
+    const metadata = [step.owner && `Owner: ${step.owner}`, step.due && `Due: ${step.due}`].filter(Boolean);
+    if (metadata.length) parent.createEl("p", { text: metadata.join(" · "), cls: "fjg-objective-review-meta" });
+  }
+
+  private renderBriefFact(parent: HTMLElement, fact: ReviewFact, showKind = true): void {
+    const prefix = showKind && fact.kind !== "fact" ? `${FACT_LABEL[fact.kind]}: ` : "";
+    parent.createEl("p", { text: prefix + fact.text, cls: "fjg-review-brief-text" });
+  }
+
+  private renderSource(parent: HTMLElement, source: ReviewSource): void {
+    const openSource = this.openSource;
+    if (!openSource || source.state !== "included") {
+      parent.createEl("span", { text: source.path });
+      return;
+    }
+    const label = source.path.split("/").pop() ?? source.path;
+    const button = this.button(parent, label, (event) => {
+      if (!event.isTrusted || button.disabled) return;
+      const generation = this.generation;
+      button.disabled = true;
+      error.hidden = true;
+      void openSource(source).then(() => {
+        if (generation === this.generation) this.close();
+      }, () => {
+        if (generation === this.generation) error.hidden = false;
+      }).finally(() => { button.disabled = false; });
+    });
+    button.addClass("fjg-review-source-button");
+    button.setAttribute("title", source.path);
+    button.setAttribute("aria-label", `Open source: ${source.path}`);
+    const error = parent.createEl("span", { text: " This source is no longer available here.", attr: { role: "status" } });
+    error.hidden = true;
   }
 
   private renderFacts(
     parent: HTMLElement, label: string, facts: ReviewFact[],
-    names: ReadonlyMap<string, string>, steps = false,
+    names: ReadonlyMap<string, ReviewSource>, steps = false,
   ): void {
     if (!facts.length && !steps) return;
     const section = parent.createEl("section", { cls: "fjg-objective-review-section" });
@@ -275,20 +359,24 @@ export class ObjectiveFileReviewModal extends Modal {
       item.createEl("p", { text: fact.text });
       if (steps) {
         const step = fact as ReviewStep;
-        item.createEl("p", {
-          text: `Owner: ${step.owner || "Not established"} · Due: ${step.due || "Not established"}`,
-          cls: "fjg-objective-review-meta",
-        });
+        this.renderStepMetadata(item, step);
         if (step.rationale) item.createEl("p", { text: `Why: ${step.rationale}`, cls: "fjg-objective-review-meta" });
       }
-      if (fact.evidence.length) item.createEl("p", {
-        text: `Sources: ${fact.evidence.map(id => names.get(id) ?? "Unverified reference").join("; ")}`,
-        cls: "fjg-objective-review-meta",
-      });
+      if (fact.evidence.length) {
+        const citations = item.createEl("details", { cls: "fjg-objective-review-details fjg-review-citations" });
+        citations.createEl("summary", { text: `Sources · ${fact.evidence.length}` });
+        const list = citations.createEl("ul");
+        for (const id of fact.evidence) {
+          const source = names.get(id);
+          const row = list.createEl("li");
+          if (source) this.renderSource(row, source);
+          else row.createEl("span", { text: "Unverified reference" });
+        }
+      }
     }
   }
 
-  private renderCoverage(parent: HTMLElement, sources: ReviewSource[]): void {
+  private renderCoverage(parent: HTMLElement, sources: ReviewSource[], linkSources = false): void {
     const section = parent.createEl("section", { cls: "fjg-objective-review-section" });
     section.createEl("h3", { text: "Coverage and sources" });
     const included = sources.filter(source => source.state === "included").length;
@@ -300,7 +388,12 @@ export class ObjectiveFileReviewModal extends Modal {
     const details = section.createEl("details", { cls: "fjg-objective-review-details" });
     details.createEl("summary", { text: "Source files and coverage details" });
     const list = details.createEl("ul");
-    for (const source of sources) list.createEl("li", { text: `${source.path} · ${SOURCE_LABEL[source.state]}` });
+    for (const source of sources) {
+      if (linkSources && source.state === "included" && this.openSource) {
+        const row = list.createEl("li");
+        this.renderSource(row, source);
+      } else list.createEl("li", { text: `${source.path} · ${SOURCE_LABEL[source.state]}` });
+    }
   }
 
   private renderChanges(parent: HTMLElement, changes: PreparedObjectiveReview["changes"]): void {

@@ -757,7 +757,9 @@ export default class FjgTaskManagerPlugin extends Plugin {
   }
 
   openObjectiveFileReview(taskId: string, observedPath: string, mode: ObjectiveFileReviewMode): void {
-    new ObjectiveFileReviewModal(this.app, this.objectiveFileReviewService, { id: taskId, observedPath }, mode).open();
+    const target = { id: taskId, observedPath };
+    new ObjectiveFileReviewModal(this.app, this.objectiveFileReviewService, target, mode,
+      (source) => this.objectiveFilesWorkspace.openSource(target, source.path)).open();
   }
 
   openObjectiveWorkspace(taskId: string, folder = false, actions = false): void {

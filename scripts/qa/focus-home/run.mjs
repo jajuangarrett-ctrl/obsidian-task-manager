@@ -479,6 +479,23 @@ async function runScenarios(page, out) {
       assert.equal(event.args[0],"obj_4");
       if(action==="review")assert.deepEqual(event.args,["obj_4","08 Tasks/Inbox/Files/Confirm advisor coverage/task.md",name==="Review Files"?"review":"view"]);
     }
+    const review = page.getByRole("dialog", { name: "Objective file review", exact: true });
+    await review.getByRole("heading", {name:"What changed",exact:true}).waitFor();
+    assert.equal(await review.getByText("A third location requested coverage.",{exact:true}).first().isVisible(),true);
+    assert.equal(await review.getByText("1 of 2 files couldn’t be reviewed.",{exact:false}).isVisible(),true);
+    assert.equal(await review.getByText("Suggested action 4",{exact:true}).isVisible(),false);
+    assert.equal(await review.getByText("Synthetic cross-file analysis.",{exact:true}).isVisible(),false);
+    assert.equal(await review.evaluate(el=>el.scrollWidth <= el.clientWidth+1),true,`Review fits at ${w}px`);
+    if(out) await page.screenshot({path:resolve(out,`review-brief-${w}.png`)});
+    await review.getByText("Show details",{exact:true}).tap();
+    await review.getByText("Synthetic cross-file analysis.",{exact:true}).waitFor();
+    await review.getByText("Suggested action 4",{exact:true}).waitFor();
+    await review.getByText("Sources · 1",{exact:true}).first().tap();
+    const source = review.getByRole("button",{name:"Open source: Reports/Synthetic briefing.md",exact:true});
+    assert.ok((await source.boundingBox()).height>=44);
+    await source.tap();
+    await review.waitFor({state:"detached"});
+    assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.at(-1)),{action:"review-source",args:["Reports/Synthetic briefing.md"]});
     await selected.getByText("People: Example colleague · On agendas",{exact:true}).waitFor();
     assert.equal(await selected.getByRole("button",{name:/Finder/}).count(),0);
     const files=selected.getByRole("button",{name:"Files · 1",exact:true});

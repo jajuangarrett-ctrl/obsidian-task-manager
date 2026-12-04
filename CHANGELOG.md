@@ -1,3 +1,7 @@
+## 0.30.46
+
+- Give View Review a compact briefing with current status, blockers, three suggested next steps, and updates from changed files. Keep full analysis and source links in Show details, with skipped-file coverage visible up front. Existing saved reviews work without rerunning.
+
 ## 0.30.45
 
 - Add a saved Hide delegated actions filter across Objective Manager checklists. Use it independently of Hide completed actions; neither filter changes action status or progress totals.

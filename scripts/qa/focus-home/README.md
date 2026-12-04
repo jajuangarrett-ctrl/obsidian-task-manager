@@ -11,3 +11,5 @@ Home search checks keyboard focus, no matches, a completed objective outside Tod
 The Home checklist visibility preference is checked across Home and All, including a restart, completing the last visible action, and restoring completed rows. Objective and file controls are checked above the checklist in folded and split detail.
 
 The delegated-action filter is checked independently of the completed-action filter, including shared Home/All visibility, persisted settings, mixed hidden rows, and unchanged progress and statuses.
+
+View Review opens from Home at 386 and 871 px with a synthetic saved review. Tests cover the briefing, partial coverage, collapsed full analysis, and opening a cited source without real vault or API access.

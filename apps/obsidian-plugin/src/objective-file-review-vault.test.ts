@@ -69,7 +69,8 @@ function fixture(adapter?: FileSystemAdapter) {
     return indexedTask;
   };
   task(target.id, target.observedPath, fileRoot);
-  const app = { vault: {
+  const openFile = vi.fn(async (_file: TFile, _options: object) => {});
+  const app = { workspace: { getLeaf: () => ({ openFile }) }, vault: {
     adapter, getAbstractFileByPath: (name: string) => entries.get(name) ?? null,
     read: vi.fn(async (source: TFile) => bytes.get(source.path)!),
     readBinary: vi.fn(async (source: TFile) => encoder.encode(bytes.get(source.path)!).buffer),
@@ -86,7 +87,7 @@ function fixture(adapter?: FileSystemAdapter) {
   };
   const workspace = new VaultObjectiveReviewWorkspace(app as unknown as App, service as unknown as TaskWorkspaceService,
     () => ({ activeRoot: "Fixture/Active", archiveRoot: "Fixture/Archive" }) as TaskManagerSettings);
-  return { app, workspace, bytes, added, file, folder, task };
+  return { app, workspace, bytes, added, file, folder, task, openFile };
 }
 const desktopDirs: string[] = [];
 afterEach(async () => {
@@ -115,6 +116,20 @@ describe("production Objective Review scope/storage adapter", () => {
     const plan = await f.workspace.snapshot(target);
     expect(plan.files.map((item) => item.relativePath)).toEqual(["Deep/Note.txt"]);
     expect(new TextDecoder().decode(await f.workspace.readSource(target, plan.files[0]))).toBe(marker);
+  });
+
+  it("opens an exact nested source locally and rejects missing, escaped, or stale paths", async () => {
+    const f = fixture();
+    const note = f.file(fileRoot + "/Deep/Note.txt", "only the selected source");
+    f.file(fileRoot + "-Else/Note.txt", "outside scope");
+    await f.workspace.openSource(target, "Deep/Note.txt");
+    expect(f.openFile).toHaveBeenCalledExactlyOnceWith(note, { active: true });
+    await expect(f.workspace.openSource(target, "../Example-Else/Note.txt")).rejects.toThrow();
+    await expect(f.workspace.openSource(target, "Note.txt")).rejects.toThrow();
+    await expect(f.workspace.openSource({ ...target, observedPath: root + "/Moved.md" }, "Deep/Note.txt")).rejects.toThrow();
+    expect(f.openFile).toHaveBeenCalledOnce();
+    expect(f.app.vault.readBinary).not.toHaveBeenCalled();
+    expect(f.added).toEqual([]);
   });
 
   it("refuses a shared legacy path, stale selected ID, or a nested objective bundle and all its files", async () => {
