@@ -15,3 +15,5 @@ The delegated-action filter is checked independently of the completed-action fil
 View Review opens from Home at 386 and 871 px with a synthetic saved review. Tests cover the briefing, partial coverage, collapsed full analysis, and opening a cited source without real vault or API access.
 
 Objective chat is opened through Home at 1200, 871 and 386 px and from the legacy objective dialog. The fixtures check side-by-side geometry, file navigation, minimizing/restoring an unsent draft, live fold-size transitions, and dialog-to-workspace handoff. Session continuity and the read-only tool boundary are tested separately with a mocked voice session.
+
+Checklist reordering can be tested on its own with ONLY_CHECKLIST_ORDER=1. It opens a Home detail at 386, 871, and 1200 px, chooses a new position, verifies cancel and save, and checks hidden completed and delegated slots.

@@ -1,3 +1,4 @@
+import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { FocusHome } from "./focus-home";
 import {watchLocalDate} from "./dashboard-date";
@@ -1156,6 +1157,7 @@ export class TaskDashboardView extends ItemView {
       const run = async (action: () => Promise<unknown>) => { try { await action(); this.render(); } catch (error) { new Notice(String(error), 8000); } };
       if (subs.length) renderChecklistVisibilityToggles(section, this.taskPlugin);
       const visible = visibleChecklistActions(subs, this.taskPlugin.settings);
+      renderChecklistOrderButton(section, task, visible.filter(action => action.status !== "archived"), this.taskPlugin);
       if (subs.length && !visible.length) section.createEl("p", { text: hiddenChecklistMessage(subs), cls: "fjg-checklist-empty" });
       for (const sub of visible) {
         const index = subs.indexOf(sub);

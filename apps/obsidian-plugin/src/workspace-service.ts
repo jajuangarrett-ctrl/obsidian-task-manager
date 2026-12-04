@@ -14,6 +14,7 @@ import {
   NewTaskInput,
   normalizeStatus,
   isRecognizedTaskStatus,
+  isConvertedOriginal,
   parseTaskMarkdown,
   renameTaskHeading,
   renderTaskMarkdown,
@@ -1188,6 +1189,45 @@ export class TaskWorkspaceService {
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
+  }
+
+  /** Apply the visible order to the same slots in the latest note, leaving hidden actions in place. */
+  async reorderChecklistActions(taskId: string, observedPath: string,
+    expectedIds: readonly string[], orderedVisibleIds: readonly string[]): Promise<void> {
+    const task = this.getById(taskId);
+    const stale = () => new Error("The checklist changed. Reopen Reorder actions before saving.");
+    if (task.taskFile.path !== observedPath) throw stale();
+    const ids = new Set(orderedVisibleIds);
+    if (ids.size < 2 || ids.size !== orderedVisibleIds.length) throw stale();
+    await this.app.vault.process(task.taskFile, content => {
+      const current = this.getById(taskId);
+      const { record } = parseTaskMarkdown(content);
+      const items = record.subtasks;
+      if (task.taskFile.path !== observedPath || current.taskFile !== task.taskFile || record.task_id !== taskId ||
+          current.archived || record.__fjgSourceArchived || record.status === "archived" ||
+          record.status === "completed" || isConvertedOriginal(record) ||
+          items.length !== expectedIds.length || new Set(items.map(item => item.id)).size !== items.length ||
+          items.some((item, index) => item.id !== expectedIds[index])) throw stale();
+      const movable = items.filter(item => ids.has(item.id) && item.status !== "archived");
+      if (movable.length !== ids.size) throw stale();
+      if (movable.every((item, index) => item.id === orderedVisibleIds[index])) return content;
+      // Reorder the original YAML entries, not normalized objects. This preserves
+      // custom action fields, comments, notes, and attachment paths.
+      const frontmatter = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      if (!frontmatter) throw stale();
+      const meta = YAML.parseDocument(frontmatter[1]);
+      const sequence = meta.get("subtasks", true);
+      if (meta.errors.length || !YAML.isSeq(sequence) || sequence.items.length !== expectedIds.length) throw stale();
+      const entries = new Map(sequence.items.map((node, index) => {
+        if (!YAML.isMap(node) || node.get("id") !== expectedIds[index]) throw stale();
+        return [expectedIds[index], node] as const;
+      }));
+      let slot = 0;
+      sequence.items = expectedIds.map(id => entries.get(ids.has(id) ? orderedVisibleIds[slot++] : id)!);
+      meta.set("updated_at", new Date().toISOString());
+      return `---\n${meta.toString()}---${content.slice(frontmatter[0].length)}`;
+    });
+    await this.refresh();
   }
 
   async updateSubtask(taskId: string, id: string, patch: Partial<Pick<TaskSubtask, "title" | "status" | "due" | "notes">>): Promise<void> {

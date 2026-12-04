@@ -434,6 +434,33 @@ describe("TaskWorkspaceService project-centered moves", () => {
     await expect(service.moveSubtask(id, a.id, "up")).resolves.toBeUndefined();
   });
 
+  it("reorders visible action slots atomically, preserving hidden actions, custom YAML, and attachments", async () => {
+    const { service, vault } = createService(); await service.initialize();
+    const parent = await service.createTask({ title: "Reorder Objective", status: "do-first" });
+    const id = parent.record.task_id;
+    const a = await service.addSubtask(id, "Identical title", { due: "2026-12-07", notes: "Note A" });
+    const hidden = await service.addSubtask(id, "Hidden", { status: "delegate" });
+    const b = await service.addSubtask(id, "Identical title", { status: "waiting" });
+    const c = await service.addSubtask(id, "Other");
+    const order = [a.id, hidden.id, b.id, c.id];
+    const fresh = service.getById(id);
+    const path = fresh.taskFile.path;
+    const folder = service.subtaskFolder(id, a.id);
+    await vault.create(`${folder}/Existing.md`, "Untouched file");
+    await vault.process(fresh.taskFile as never, text => text.replace("    notes: Note A", "    notes: Note A\n    custom_action_label: keep # keep comment"));
+    expect(await vault.read(fresh.taskFile as never)).toContain("custom_action_label");
+    await service.reorderChecklistActions(id, path, order, [c.id, a.id, b.id]);
+    expect(service.getById(id).record.subtasks).toEqual([c, hidden, a, b]);
+    const saved = await vault.read(fresh.taskFile as never);
+    expect(saved).toContain("custom_action_label: keep # keep comment");
+    expect(service.subtaskFolder(id, a.id)).toBe(folder);
+    expect(service.subtaskFiles(id, a.id).map(f=>f.path)).toEqual([`${folder}/Existing.md`]);
+    await expect(service.reorderChecklistActions(id, path, order, [a.id, c.id, b.id])).rejects.toThrow("checklist changed");
+    await expect(service.reorderChecklistActions(id, path, [c.id, hidden.id, a.id, b.id], [a.id, "missing"])).rejects.toThrow("checklist changed");
+    await expect(service.reorderChecklistActions(id, path+"-old", [c.id, hidden.id, a.id, b.id], [a.id, b.id])).rejects.toThrow("checklist changed");
+    expect(await vault.read(fresh.taskFile as never)).toBe(saved);
+  });
+
   it("captures a complete action under the exact objective with a ready attachment folder", async () => {
     const { service, vault } = createService();
     await service.initialize();

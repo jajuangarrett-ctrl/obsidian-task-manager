@@ -1,3 +1,4 @@
+import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { isConvertedOriginal } from "@fjg/task-core";
 import { renderConversion } from "./conversion-ui";
@@ -233,6 +234,7 @@ export class ObjectiveWorkspaceContent {
     const actions = task.record.subtasks;
     if (actions.length) renderChecklistVisibilityToggles(parent, this.plugin, () => void this.render());
     const visible = visibleChecklistActions(actions, this.plugin.settings);
+    renderChecklistOrderButton(parent, task, visible.filter(action => action.status !== "archived"), this.plugin, () => void this.render());
     if (actions.length && !visible.length) parent.createEl("p", { text: hiddenChecklistMessage(actions), cls: "fjg-checklist-empty" });
     for (const sub of visible) {
       const row = parent.createEl(this.mobileOverview ? "label" : "div", { cls: "fjg-workspace-action" });

@@ -46,6 +46,10 @@ const convertedParent=make("Synthetic parent objective with a long title spannin
 const convertedOriginal=make("Follow up regarding overdue payments and confirm the remaining balances with the accounting team before the next program review meeting","waiting",{converted_to:{parent_task_id:convertedParent.record.task_id,action_id:"converted-action"}});
 convertedParent.record.subtasks.push({id:"converted-action",source_task_id:convertedOriginal.record.task_id,title:"Check each outstanding balance and document the final reconciliation with the accounting team",status:"do-soon"});
 tasks.push(convertedOriginal,convertedParent);
+if (new URL(location.href).searchParams.has("order")) {
+  parityTask.record.subtasks.splice(1, 0, {id:"delegated",title:"Hidden delegated fixture",status:"delegate",completed:false});
+  parityTask.record.subtasks.push({id:"later-action",title:"Call the workshop team",status:"do-soon",completed:false});
+}
 const duplicate=new Set();
 const get=id=>{if(duplicate.has(id))throw Error("Conflicting copies.");const t=tasks.find(t=>t.record.task_id===id);if(!t)throw Error("Not indexed");return t;};
 const app={workspace:{on:()=>()=>{},getLeaf:()=>({openFile:async file=>record("open-related")(file.path)})},vault:{getAllLoadedFiles:()=>[new TFolder(area)]}};
@@ -62,6 +66,14 @@ const service={
    window.fixtureEvents.push({action:"plan",id,day,due:t.record.due}); return {...t};
  },
  async changeStatus(id,status){await gate();const t=get(id);const before=t.record.status; t.record={...t.record,status:status==="restore"?t.record.completed_from_status||"inbox":status,completed_from_status:before,updated_at:new Date().toISOString()};return {...t};},
+ async reorderChecklistActions(id,path,expected,order) {
+   const t=get(id), old=t.record.subtasks;
+   if (t.taskFile.path!==path || expected.join()!==old.map(x=>x.id).join()) throw Error("Checklist changed.");
+   const map=new Map(old.map(x=>[x.id,x])), moving=new Set(order);
+   let i=0;
+   t.record={...t.record,subtasks:old.map(x=>moving.has(x.id)?map.get(order[i++]):x)};
+   window.fixtureEvents.push({action:"reorder-actions",ids:t.record.subtasks.map(x=>x.id)});
+ },
  async updateSubtask(id,a,patch){await gate();const r=get(id).record;const action=r.subtasks.find(x=>x.id===a);Object.assign(action,patch);action.completed=action.status==="completed";window.fixtureEvents.push({action:"save-action",patch,parentDue:r.due});},
 };
 const record=(name)=>(...args)=>window.fixtureEvents.push({action:name,args});

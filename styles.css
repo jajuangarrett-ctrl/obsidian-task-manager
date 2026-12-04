@@ -2762,3 +2762,18 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 }
 .fjg-objective-workspace-shell.fjg-live-lane-root:not(.fjg-live-inline-wide) > :not(.fjg-live-lane) { visibility: hidden; }
 .fjg-objective-workspace-shell > .fjg-live-note-bar { position: absolute; bottom: 8px; }
+
+/* Checklist reordering is opt-in so the normal objective stays compact. */
+.fjg-checklist-reorder { flex: none; }
+.fjg-action-order-modal .modal-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.fjg-action-order-modal { width: min(540px, 94vw); }
+.fjg-action-order-objective { font-weight: var(--font-semibold, 600); margin: 0 0 .4em; overflow-wrap: anywhere; }
+.fjg-action-order-help { color: var(--text-muted); margin: 0 0 .4em; }
+.fjg-action-order-feedback:not(:empty) { margin-block: .25em; color: var(--text-muted); }
+.fjg-action-order-list { margin: 0; padding: 0; list-style: none; overflow: auto; max-height: min(48dvh, 420px); overscroll-behavior: contain; }
+.fjg-action-order-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 2px; border-block-end: 1px solid var(--background-modifier-border); }
+.fjg-action-order-title { overflow-wrap: anywhere; }
+.fjg-action-order-row select { min-width: 62px; min-height: 44px; }
+.fjg-action-order-controls { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; }
+.fjg-action-order-controls button { min-height: 44px; min-width: 44px; }
+.is-mobile .fjg-checklist-reorder { min-height: 44px; }

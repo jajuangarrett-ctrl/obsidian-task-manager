@@ -54,8 +54,10 @@ try {
   if (process.env.INSPECT === "1") {
     console.log(await page.locator(".view-content").ariaSnapshot());
     console.log(await page.locator(".view-content").evaluate(e => e.innerHTML.slice(0, 12000)));
+  } else if (process.env.ONLY_CHECKLIST_ORDER === "1") {
+    await checkChecklistOrder(page);
   } else {
-    if (process.env.ONLY_OBJECTIVE_CHAT !== "1") await runScenarios(page, out);
+    if (process.env.ONLY_OBJECTIVE_CHAT !== "1") { await runScenarios(page, out); await checkChecklistOrder(page); }
     await checkObjectiveChat(page, "desktop", 1200);
     await checkObjectiveChat(page, "mobile", 871);
     await checkObjectiveChat(page, "mobile", 386);
@@ -753,4 +755,43 @@ async function checkLegacyObjectiveChat(page) {
   await page.getByRole("complementary",{name:"Objective conversation"}).waitFor();
   await page.evaluate(()=>window.focusFixture.closeChat());
   console.log("PASS legacy dialog keeps the same minimized chat when a file opens in the workspace");
+}
+
+
+async function checkChecklistOrder(page) {
+  for (const width of [386, 871, 1200]) {
+    await page.setViewportSize({width,height:678});
+    await page.goto(url+"?order=1");
+    await page.evaluate(()=>{localStorage.setItem("hideCompletedActions","true");localStorage.setItem("hideDelegatedActions","true");});
+    await page.reload();
+    await page.waitForFunction(()=>document.body.dataset.fixtureReady==="true");
+    await page.getByRole("region",{name:"Primary focus list"}).getByRole("button",{name:/^Confirm advisor coverage/}).click();
+    const open = page.getByRole("button",{name:"Reorder actions",exact:true});
+    const dialog = page.getByRole("dialog",{name:"Reorder actions",exact:true});
+    const save = dialog.getByRole("button",{name:"Save order",exact:true});
+    const oldPosition = dialog.getByRole("combobox",{name:"Position for Call the workshop team (currently 2)",exact:true});
+    const nextPosition = dialog.getByRole("combobox",{name:"Position for Call the workshop team (currently 1)",exact:true});
+    const visibleOrder = () => page.locator(".fjg-focus-checklist .fjg-focus-action").allTextContents();
+    const original = await visibleOrder();
+    assert.equal(original.length,2);
+    await open.click();
+    assert.equal(await save.isEnabled(),false);
+    assert.equal(await dialog.getByText("Hidden delegated fixture",{exact:true}).count(),0);
+    assert.equal(await dialog.getByText("Send final schedule",{exact:true}).count(),0);
+    assert.ok((await oldPosition.boundingBox()).height>=44);
+    await oldPosition.focus();
+    await oldPosition.selectOption("0");
+    await nextPosition.waitFor();
+    assert.deepEqual(await visibleOrder(),original,"Draft changes do not write to the checklist");
+    await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+    await dialog.waitFor({state:"detached"});
+    assert.deepEqual(await visibleOrder(),original,"Cancelling does not write");
+    await open.click(); await oldPosition.focus(); await oldPosition.selectOption("0"); await nextPosition.waitFor();
+    await save.click(); await dialog.waitFor({state:"detached"});
+    assert.deepEqual(await visibleOrder(),[...original].reverse());
+    const writes=await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="reorder-actions"));
+    assert.deepEqual(writes,[{action:"reorder-actions",ids:["later-action","delegated","done","a"]}]);
+    console.log(`PASS checklist reordering at ${width}px: Cancel, save, touch targets, and hidden slots`);
+  }
+  await page.evaluate(()=>{localStorage.removeItem("hideCompletedActions");localStorage.removeItem("hideDelegatedActions");});
 }

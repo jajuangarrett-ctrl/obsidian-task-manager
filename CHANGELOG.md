@@ -1,3 +1,7 @@
+## 0.30.49
+
+- Add **Reorder actions** to objective checklists. Choose an action’s position and save from Home, All or the App View. Hidden actions keep their places. Dates, statuses, notes, and files are unchanged.
+
 ## 0.30.48
 
 - Open Chat with this objective beside your files on wide layouts. Minimize to browse and restore the same active conversation and draft. The chat remains read-only and scoped to the chosen objective.

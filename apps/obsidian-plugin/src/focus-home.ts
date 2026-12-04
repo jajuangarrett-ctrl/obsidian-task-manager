@@ -1,3 +1,4 @@
+import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { Component, MarkdownRenderer, Notice, setIcon, TFolder } from "obsidian";
 import { canTransition, planningDay, statusLabel, validatePlanningDay, type TaskStatus } from "@fjg/task-core";
@@ -366,6 +367,7 @@ export class FocusHome {
         renderActionProgress(progress,complete,actions.length);
         renderChecklistVisibilityToggles(heading,this.plugin,undefined,`focus-checklist-visibility-${pane}-${id}`);
         const visible=visibleChecklistActions(actions,this.plugin.settings);
+        renderChecklistOrderButton(heading,task,visible,this.plugin);
         if(!visible.length) checklist.createEl("p",{text:hiddenChecklistMessage(actions),cls:"fjg-checklist-empty"});
         for(const action of visible){
           const row=checklist.createDiv({cls:"fjg-focus-action-row"});
