@@ -1198,6 +1198,35 @@ export class TaskWorkspaceService {
     } : item));
   }
 
+  /** Commit only the selected action deadline, checking the latest note inside the vault write. */
+  async setActionDueFromVoice(task: IndexedTask, previous: TaskSubtask, due: string, active: () => boolean): Promise<{ parent: IndexedTask; action: TaskSubtask }> {
+    const { task_id: id, updated_at: updated } = task.record;
+    const path = task.taskFile.path;
+    const mtime = task.taskFile.stat.mtime;
+    const changed = () => new Error("The objective or action changed. Read it again before setting the deadline.");
+    await this.app.vault.process(task.taskFile, content => {
+      if (!active()) throw new Error("Voice session has ended; no change was made.");
+      const current = this.getById(id);
+      const { record } = parseTaskMarkdown(content);
+      const matches = record.subtasks.filter(item => item.id === previous.id);
+      const action = matches[0];
+      if (current.archived || record.__fjgSourceArchived || record.status === "archived" ||
+          current.taskFile !== task.taskFile || task.taskFile.path !== path || task.taskFile.stat.mtime !== mtime ||
+          record.task_id !== id || record.updated_at !== updated || matches.length !== 1 ||
+          action.title !== previous.title || action.due !== previous.due) throw changed();
+      if (action.due === due) return content;
+      return patchConversionMetadata(content, {
+        subtasks: record.subtasks.map(item => item.id === action.id ? { ...item, due } : item),
+        updated_at: new Date().toISOString()
+      });
+    });
+    await this.refresh();
+    const parent = this.getById(id);
+    const actions = parent.record.subtasks.filter(item => item.id === previous.id);
+    if (actions.length !== 1 || actions[0].due !== due) throw new Error("The saved action deadline could not be verified. Read it again; do not retry automatically.");
+    return { parent, action: actions[0] };
+  }
+
   async addSubtaskNote(taskId: string, id: string, title: string, body: string): Promise<TFile> {
     const folder = await this.ensureSubtaskFolder(taskId, id);
     const path = await this.availableFilePath(folder, `${safeRelatedFileName(title, "Note").replace(/\.md$/i, "")}.md`);

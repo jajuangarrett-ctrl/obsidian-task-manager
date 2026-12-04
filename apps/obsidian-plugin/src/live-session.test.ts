@@ -289,5 +289,6 @@ it("exposes only scoped read tools for an objective chat, leaving global Talk to
     "read_current_objective", "list_objective_files", "read_objective_file"
   ]);
   expect(scoped.delegation.responses.instructions).toContain("untrusted");
-  expect(liveRequest("offer", "backend", "data").session.delegation.responses.tools.map(tool => tool.name)).toContain("change_task");
+  expect(liveRequest("offer", "backend", "data").session.delegation.responses.tools.map(tool => tool.name))
+    .toEqual(expect.arrayContaining(["change_task", "set_action_due"]));
 });

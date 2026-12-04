@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createTaskRecord, taskArtifactUpdatesPath } from "@fjg/task-core";
-import { LiveTaskTools } from "./live-tools";
+import { LIVE_TOOLS, LiveTaskTools } from "./live-tools";
 import type { IndexedTask, TaskWorkspaceService } from "./workspace-service";
 import type { TaskManagerSettings } from "./settings";
 
@@ -21,6 +21,11 @@ function fixture(path = areaPath, config = settings) {
     statusAssigned: true, legacyWorkspace: !relocated && !artifact, relocatedBundle: relocated && !artifact
   } as unknown as IndexedTask;
   const addSubtask = vi.fn(async (_id: string, title: string, fields: object) => ({ id: "new-action", title, ...fields }));
+  const setActionDueFromVoice = vi.fn(async (_parent: IndexedTask, action: IndexedTask["record"]["subtasks"][number], due: string, active: () => boolean) => {
+    if (!active()) throw Error("Voice session has ended.");
+    action.due = due;
+    return { parent: task, action };
+  });
   const changeStatus = vi.fn(async () => task);
   const changeDueDate = vi.fn(async () => task);
   const appendUpdate = vi.fn(async () => task);
@@ -29,14 +34,14 @@ function fixture(path = areaPath, config = settings) {
     if (id !== task.record.task_id) throw new Error("Objective ID not found or ambiguous.");
     return task;
   });
-  const service = { refresh: vi.fn(async () => {}), getById, addSubtask, changeStatus, changeDueDate, appendUpdate, renameTask };
+  const service = { refresh: vi.fn(async () => {}), getById, addSubtask, setActionDueFromVoice, changeStatus, changeDueDate, appendUpdate, renameTask };
   const changed = vi.fn();
   let active = true;
   const tools = new LiveTaskTools(service as unknown as TaskWorkspaceService, () => config, changed, () => active);
   const revision = () => JSON.stringify([task.record.updated_at, task.taskFile.stat.mtime, task.updatesFile?.stat.mtime ?? 0]);
   const actionArgs = () => ({ task_id: task.record.task_id, expected_revision: revision(), title: "Prepare checklist", notes: "Use the current template", due: "2026-12-01", status: "do-soon" });
   const create = (overrides: object = {}) => tools.execute("create_action", JSON.stringify({ ...actionArgs(), ...overrides }), "test-action");
-  const writes = [addSubtask, changeStatus, changeDueDate, appendUpdate, renameTask];
+  const writes = [addSubtask, setActionDueFromVoice, changeStatus, changeDueDate, appendUpdate, renameTask];
   return { task, service, tools, changed, revision, create, writes, stop: () => { active = false; } };
 }
 
@@ -165,5 +170,47 @@ describe("live objective mutation scope", () => {
     f.task.record.subtasks.push({ id: "existing-action", title: "Prepare checklist" } as IndexedTask["record"]["subtasks"][number]);
     await expect(f.create()).resolves.toMatchObject({ error: expect.stringContaining("already has an action") });
     expect(f.service.addSubtask).not.toHaveBeenCalled();
+  });
+});
+
+describe("Talk to Vault existing-action deadlines", () => {
+  function actionFixture(path?: string) {
+    const f = fixture(path);
+    f.task.record.due = "2026-12-28";
+    f.task.record.subtasks.push({ id: "action-a", title: "Review calendar", status: "waiting", completed: false,
+      due: "2026-12-05", notes: "Synthetic note", history: "", source_task_id: "", attachment_folder: "Subtasks/Review calendar" });
+    const read = () => f.tools.execute("read_task", JSON.stringify({ task_id: f.task.record.task_id }), "read");
+    const set = (due: string, extra = {}) => f.tools.execute("set_action_due", JSON.stringify({
+      task_id: f.task.record.task_id, action_id: "action-a", expected_revision: f.revision(), due, ...extra,
+    }), "set");
+    return { ...f, read, set };
+  }
+  it("exposes the tool and changes or clears the exact existing action, never the parent deadline", async () => {
+    const f = actionFixture();
+    expect(LIVE_TOOLS.map(tool => tool.name)).toContain("set_action_due");
+    await expect(f.read()).resolves.toMatchObject({ actions: [{ id: "action-a", due: "2026-12-05" }] });
+    await expect(f.set("2026-12-10")).resolves.toMatchObject({ saved: true,
+      action: { id: "action-a", due: "2026-12-10" }, parent: { due: "2026-12-28" } });
+    await f.read();
+    await expect(f.set("")).resolves.toMatchObject({ saved: true, action: { due: "" } });
+    expect(f.service.changeDueDate).not.toHaveBeenCalled();
+    expect(f.service.addSubtask).not.toHaveBeenCalled();
+  });
+  it("blocks unread, missing, duplicate, invalid, archived, stale, and out-of-scope actions", async () => {
+    const f = actionFixture();
+    await expect(f.set("2026-12-10")).rejects.toThrow(/read the intended/i);
+    await f.read();
+    await expect(f.set("2026-02-30")).rejects.toThrow(/valid due date/);
+    await expect(f.set("2026-12-10", { action_id: "missing" })).rejects.toThrow(/exact action/);
+    await expect(f.set("2026-12-10", { expected_revision: "old" })).rejects.toThrow(/changed/);
+    f.task.record.subtasks.push({ ...f.task.record.subtasks[0] });
+    await f.read();
+    await expect(f.set("2026-12-10")).rejects.toThrow(/exact action/);
+    f.task.archived = true;
+    await expect(f.set("2026-12-10")).rejects.toThrow(/archived/);
+    expect(f.service.setActionDueFromVoice).not.toHaveBeenCalled();
+    const other = actionFixture("04 Resources/Review evaluation/task.md");
+    await other.read();
+    await expect(other.set("2026-12-10")).rejects.toThrow(/supported active/);
   });
 });

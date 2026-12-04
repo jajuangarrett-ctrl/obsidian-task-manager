@@ -1,3 +1,7 @@
+## 0.30.47
+
+- Talk to Vault can set, replace, or explicitly clear the deadline on an existing checklist action without changing the parent objective’s deadline. Chat with this objective stays read-only.
+
 ## 0.30.46
 
 - Give View Review a compact briefing with current status, blockers, three suggested next steps, and updates from changed files. Keep full analysis and source links in Show details, with skipped-file coverage visible up front. Existing saved reviews work without rerunning.

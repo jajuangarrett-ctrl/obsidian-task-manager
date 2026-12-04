@@ -451,6 +451,25 @@ describe("TaskWorkspaceService project-centered moves", () => {
     await service.changeStatus(parent.record.task_id, "archived");
     await expect(service.addSubtask(parent.record.task_id, "Allowed completed action")).resolves.toMatchObject({title:"Allowed completed action"});
   });
+  it("sets or clears one action deadline atomically and preserves the parent and sibling", async () => {
+    const { service } = createService();
+    await service.initialize();
+    const parent = await service.createTask({ title: "Voice deadline fixture", due: "2026-12-28", status: "do-first" });
+    const id = parent.record.task_id;
+    const first = await service.addSubtask(id, "First action", { status: "waiting", due: "2026-12-07", notes: "Keep these notes" });
+    const other = await service.addSubtask(id, "Other action", { due: "2026-12-09" });
+    const observed = service.getById(id);
+    const result = await service.setActionDueFromVoice(observed, first, "2026-12-11", () => true);
+    expect(result.action).toEqual({ ...first, due: "2026-12-11" });
+    expect(result.parent.record.due).toBe("2026-12-28");
+    expect(result.parent.record.subtasks).toEqual([result.action, other]);
+    await expect(service.setActionDueFromVoice(observed, first, "2026-12-15", () => true)).rejects.toThrow(/changed/);
+    await expect(service.setActionDueFromVoice(result.parent, result.action, "", () => false)).rejects.toThrow(/session has ended/);
+    const cleared = await service.setActionDueFromVoice(result.parent, result.action, "", () => true);
+    expect(cleared.action).toEqual({ ...first, due: "" });
+    expect(cleared.parent.record.due).toBe("2026-12-28");
+  });
+
   it("keeps subtask destinations and captured emails through parent rename, relocation and archive/reopen", async () => {
     const { service, vault } = createService();
     await service.initialize();
