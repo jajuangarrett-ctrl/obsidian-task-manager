@@ -111,14 +111,14 @@ export class FocusHome {
         else el.removeAttribute("aria-busy");
         el.disabled=!!opts.disabled||pending;
       };
-      const el=button(parent,opts.checklist?title:"",()=>void this.run(async()=>{
+      const el=button(parent,"",()=>void this.run(async()=>{
         this.pendingCheck={key,checked:!checked};
         draw(!checked,true);
         try { await action(); }
         finally { this.pendingCheck=undefined; }
         this.plugin.refreshDashboard();
-      },el),{cls:opts.checklist?"fjg-focus-action":"fjg-focus-check",
-        label:opts.checklist?undefined:`${checked?"Reopen":"Complete"} ${title}`,icon:checked?"circle-check":"circle",pressed:checked});
+      },el),{cls:opts.checklist?"fjg-focus-action-toggle":"fjg-focus-check",
+        label:`${checked?"Reopen":"Complete"} ${title}`,icon:checked?"circle-check":"circle",pressed:checked});
       const pending=this.pendingCheck?.key===key?this.pendingCheck:undefined;
       if(pending)draw(pending.checked,true);
       else el.disabled=!!opts.disabled;
@@ -281,16 +281,17 @@ export class FocusHome {
     };
     const renderAction=(row:HTMLElement, task:IndexedTask, action:FocusAction["action"], scheduled=false)=>{
       const id=task.record.task_id,done=task.record.status==="completed";
-      const check=checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
+      checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
         const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
         if(!fresh||fresh.status!==action.status||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
         await this.plugin.workspaceService.updateSubtask(id,action.id,{status:action.completed?"do-soon":"completed"});
       },{checklist:true,disabled:done});
+      const title=renderActionWorkspaceButton(row,task,action,this.plugin,"title");
       const actionDay=planningDay(action.due);
-      if(actionDay)check.lastElementChild?.createEl("small",{text:`${scheduled && actionDay < today ? "Past due" : "Due"} ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
-      if (action.status !== "do-soon" && !action.completed) check.lastElementChild?.createEl("small",{text:statusLabel(action.status),cls:"fjg-focus-action-due"});
+      if(actionDay)title.createEl("small",{text:`${scheduled && actionDay < today ? "Past due" : "Due"} ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
+      if (action.status !== "do-soon" && !action.completed) title.createEl("small",{text:statusLabel(action.status),cls:"fjg-focus-action-due"});
       const plan=planningDay(action.scheduled_for);
-      if(plan) check.lastElementChild?.createEl("small",{text:`Planned ${focusDayLabel(plan)}`,cls:"fjg-focus-action-due"});
+      if(plan) title.createEl("small",{text:`Planned ${focusDayLabel(plan)}`,cls:"fjg-focus-action-due"});
       renderActionWorkspaceButton(row,task,action,this.plugin,true);
     };
     const renderDetails=(detail:HTMLElement,task:IndexedTask,pane:Pane,full=false)=>{

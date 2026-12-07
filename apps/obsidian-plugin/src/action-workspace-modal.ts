@@ -8,11 +8,15 @@ import { renderObjectiveFilesDisclosure } from "./objective-file-review-ui";
 import { revealInFileFocus } from "./file-focus-integration";
 import { taskFolderClipboardPath } from "./task-folder-path";
 
-export function renderActionWorkspaceButton(parent: HTMLElement, task: IndexedTask, action: TaskSubtask, plugin: FjgTaskManagerPlugin, home = false): void {
-  const open = parent.createEl("button", { text: home ? "" : "Action details", cls: "fjg-action-workspace-open",
-    attr: { type: "button", "aria-label": `Open action details for ${action.title}`, title: "Action details" } });
-  if (home) setIcon(open, "ellipsis");
+export function renderActionWorkspaceButton(parent: HTMLElement, task: IndexedTask, action: TaskSubtask, plugin: FjgTaskManagerPlugin, home: boolean | "title" = false): HTMLButtonElement {
+  const isTitle = home === "title";
+  const open = parent.createEl("button", { text: home ? "" : "Action details",
+    cls: isTitle ? "fjg-focus-action-title" : "fjg-action-workspace-open",
+    attr: { type: "button", "aria-label": isTitle ? `Open action: ${action.title}` : `Open action details for ${action.title}`, title: "Action details" } });
+  if (isTitle) open.createSpan({ text: action.title, cls: "fjg-focus-action-name" });
+  else if (home) setIcon(open, "ellipsis");
   open.addEventListener("click", () => new ActionWorkspaceModal(plugin.app, plugin, task.record.task_id, task.taskFile.path, action.id).open());
+  return open;
 }
 
 export class ActionWorkspaceModal extends Modal {

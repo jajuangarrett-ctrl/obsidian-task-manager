@@ -2553,7 +2553,6 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-title small { color: var(--text-muted); font-size: 12px; text-wrap: wrap; }
 .fjg-focus-detail { border: 1px solid var(--focus-rule); border-radius: 12px; padding: 11px 12px; margin: 0 2px 8px; overflow-wrap: anywhere; }
 .fjg-focus-detail p { color: var(--text-muted); margin-bottom: 8px; }
-.fjg-focus-detail .fjg-focus-action { display:flex; justify-content:flex-start; text-align:left; width:100%; background:transparent; box-shadow:none; }
 .fjg-focus-tools,.fjg-focus-schedule { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
 .fjg-focus-home .fjg-focus-detail :is(.fjg-focus-tools,.fjg-task-controls,.fjg-objective-files,.fjg-focus-subtasks,.fjg-focus-history) button {
   max-width:100%; height:auto !important; max-height:none; overflow-wrap:anywhere;
@@ -2603,7 +2602,6 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .is-mobile .fjg-checklist-visibility-toggle { min-height: 44px; }
 .fjg-checklist-empty { color: var(--text-muted); }
 .fjg-focus-action-row { display:flex; align-items:center; min-width:0; }
-.fjg-focus-action-row .fjg-focus-action { flex:1; width:auto; min-width:0; overflow-wrap:anywhere; }
 .fjg-focus-action-due { display:block; color:var(--text-muted); }
 .fjg-focus-action-row .fjg-focus-action-edit { flex:0 0 44px; padding:0; background:transparent; box-shadow:none; color:var(--text-muted); }
 .fjg-focus-picker,.fjg-focus-capture,.fjg-focus-sidebar { min-height:0; overflow:auto; overscroll-behavior:contain; }
@@ -2648,7 +2646,7 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 .fjg-focus-capture-head,.fjg-focus-capture-footer { flex:none; }
 .fjg-focus-fields { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:3px 4px; }
 .fjg-focus-home .fjg-focus-capture-footer { position:static; }
-.fjg-focus-toolbar button,.fjg-focus-pane-header button,.fjg-focus-row .fjg-focus-check,.fjg-focus-row .fjg-focus-title,.fjg-focus-detail .fjg-focus-action { border:0; }
+.fjg-focus-toolbar button,.fjg-focus-pane-header button,.fjg-focus-row .fjg-focus-check,.fjg-focus-row .fjg-focus-title { border:0; }
 
 /* Obsidian themes often set a fixed height on every mobile button. Let focus
    rows grow with their contents so wrapped titles cannot paint across rows. */
@@ -2728,7 +2726,6 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 
 /* Dated actions are independent calendar entries, not duplicate objectives. */
 .fjg-focus-dated-action { margin-block: 4px 8px; min-width: 0; }
-.fjg-focus-dated-action .fjg-focus-action { text-align: start; }
 .fjg-focus-home .fjg-focus-action-parent {
   display: block; min-height: 44px; max-width: calc(100% - 44px); margin-inline-start: 44px;
   padding: 4px 8px; text-align: start; white-space: normal; overflow-wrap: anywhere;
@@ -2809,3 +2806,35 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 /* Native objective result tab used by Talk to Vault. */
 .fjg-objective-card-view { overflow: auto; padding: var(--size-4-4); }
 .fjg-objective-card-view > h2 { margin: 0 0 var(--size-4-3); overflow-wrap: anywhere; }
+
+/* Action text is navigation, never part of the completion hit target. */
+.fjg-focus-home .fjg-focus-action-row > button:is(.fjg-focus-action-toggle,.fjg-focus-action-title,.fjg-action-workspace-open) {
+  background: transparent !important;
+  border: 0;
+  box-shadow: none !important;
+  align-self: start;
+}
+.fjg-focus-home .fjg-focus-action-row > button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.fjg-focus-home .fjg-focus-action-row > .fjg-focus-action-toggle {
+  flex: 0 0 44px;
+  width: 44px;
+  padding: 0;
+}
+.fjg-focus-home .fjg-focus-action-row > .fjg-focus-action-title {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  height: auto !important;
+  max-height: none !important;
+  padding: 6px 3px;
+  text-align: start;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-normal);
+}
+.fjg-focus-action-title .fjg-focus-action-name,
+.fjg-focus-action-title .fjg-focus-action-due { white-space: normal !important; }

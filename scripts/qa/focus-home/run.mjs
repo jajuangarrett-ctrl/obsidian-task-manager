@@ -54,10 +54,12 @@ try {
   if (process.env.INSPECT === "1") {
     console.log(await page.locator(".view-content").ariaSnapshot());
     console.log(await page.locator(".view-content").evaluate(e => e.innerHTML.slice(0, 12000)));
+  } else if (process.env.ONLY_ACTION_ROWS === "1") {
+    await checkActionRows(page);
   } else if (process.env.ONLY_CHECKLIST_ORDER === "1") {
     await checkChecklistOrder(page);
   } else {
-    if (process.env.ONLY_OBJECTIVE_CHAT !== "1") { await runScenarios(page, out); await checkChecklistOrder(page); }
+    if (process.env.ONLY_OBJECTIVE_CHAT !== "1") { await checkActionRows(page); await page.reload(); await runScenarios(page, out); await checkChecklistOrder(page); }
     await checkObjectiveChat(page, "desktop", 1200);
     await checkObjectiveChat(page, "mobile", 871);
     await checkObjectiveChat(page, "mobile", 386);
@@ -181,7 +183,7 @@ async function runScenarios(page, out) {
   await deadlineInput.evaluate((el,next)=>{el.value=next;},fixtureDay);
   await deadline.getByRole("button",{name:"Save",exact:true}).tap();
   await deadline.waitFor({state:"hidden"});
-  const checklist= pane1.getByRole("button",{name:/^Check draft schedule/});
+  const checklist= pane1.getByRole("button",{name:"Complete Check draft schedule",exact:true});
   await page.evaluate(()=>window.focusFixture.holdSave());
   await checklist.tap();
   assert.equal(await checklist.getAttribute("aria-pressed"),"true","Checklist reacts before saving finishes");
@@ -194,7 +196,7 @@ async function runScenarios(page, out) {
   assert.equal(await checklist.getAttribute("aria-pressed"),"false");
   assert.equal(await checklist.isEnabled(),true);
   await checklist.tap();
-  await page.waitForFunction(()=>document.querySelector(".fjg-focus-action[aria-pressed=true]:not([aria-busy])"));
+  await page.waitForFunction(()=>document.querySelector(".fjg-focus-action-toggle[aria-pressed=true]:not([aria-busy])"));
   const complete=pane1.getByRole("button",{name:"Complete Confirm advisor coverage"});
   await page.evaluate(()=>window.focusFixture.holdSave());
   await complete.tap();
@@ -231,7 +233,7 @@ async function runScenarios(page, out) {
     "obj_4","08 Tasks/Inbox/Files/Confirm advisor coverage/task.md"
   ]);
   await reading.getByText(/Synthetic objective summary/).waitFor();
-  await reading.getByRole("button",{name:/^Check draft schedule/}).waitFor();
+  await reading.getByRole("button",{name:"Complete Check draft schedule",exact:true}).waitFor();
   assert.ok((await reading.getByRole("heading",{name:"Checklist",exact:true}).boundingBox()).y <
     (await reading.getByRole("heading",{name:"Objective notes",exact:true}).boundingBox()).y);
 
@@ -617,7 +619,7 @@ async function runScenarios(page, out) {
   await page.getByRole("button",{name:"Save action",exact:true}).tap();
   await groupOf(actionCard).getByRole("heading",{name:"Tomorrow",exact:true}).waitFor();
   assert.equal(await groupOf(parentRow).getByRole("heading",{level:3}).textContent(),await dateLabel(5));
-  await actionCard.getByRole("button",{name:/^Follow up on the pod/}).tap();
+  await actionCard.getByRole("button",{name:"Complete Follow up on the pod",exact:true}).tap();
   await actionCard.waitFor({state:"detached"});
   assert.match(await parentRow.textContent(),/Synthetic coverage objective/);
   // Fresh folded Today rather than the previously active secondary Upcoming pane.
@@ -630,12 +632,12 @@ async function runScenarios(page, out) {
   // Hide is a view-only preference shared with All and restored on reload.
   await row().click();
   const inline=pane1.locator(".fjg-focus-detail");
-  const completedRow=inline.getByRole("button",{name:/^Send final schedule/});
+  const completedRow=inline.getByRole("button",{name:"Reopen Send final schedule",exact:true});
   await completedRow.waitFor();
   const quickChecklist=inline.locator(".fjg-focus-checklist");
   await quickChecklist.getByRole("button",{name:"Hide completed actions",exact:true}).tap();
   await completedRow.waitFor({state:"detached"});
-  await quickChecklist.getByRole("button",{name:/^Check draft schedule/}).waitFor();
+  await quickChecklist.getByRole("button",{name:"Complete Check draft schedule",exact:true}).waitFor();
   await quickChecklist.getByText("Actions · 1 of 2 complete",{exact:true}).waitFor();
   const progress=quickChecklist.getByRole("progressbar",{name:"Action completion"});
   assert.equal(await progress.getAttribute("max"),"2");
@@ -652,7 +654,7 @@ async function runScenarios(page, out) {
   await row().click();
   await quickChecklist.getByRole("button",{name:"Show completed actions",exact:true}).waitFor();
   assert.equal(await completedRow.count(),0);
-  await quickChecklist.getByRole("button",{name:/^Check draft schedule/}).tap();
+  await quickChecklist.getByRole("button",{name:"Complete Check draft schedule",exact:true}).tap();
   await quickChecklist.getByText("All actions complete. Completed actions are hidden.",{exact:true}).waitFor();
   await quickChecklist.getByText("Actions · 2 of 2 complete",{exact:true}).waitFor();
   assert.equal(await progress.getAttribute("value"),"2");
@@ -662,7 +664,7 @@ async function runScenarios(page, out) {
   console.log("PASS Home and All share completed-action visibility, including persistence, live completion, and all-hidden recovery");
   // Both filters can be enabled together without changing counts or statuses.
   await page.evaluate(()=>window.focusFixture.addDelegatedAction());
-  const delegatedRow=quickChecklist.getByRole("button",{name:/^Send agenda to team/});
+  const delegatedRow=quickChecklist.getByRole("button",{name:"Complete Send agenda to team",exact:true});
   const hideDelegated=quickChecklist.getByRole("button",{name:"Hide delegated actions",exact:true});
   await delegatedRow.waitFor();
   assert.ok((await hideDelegated.boundingBox()).height>=44);
@@ -786,7 +788,7 @@ async function checkChecklistOrder(page) {
     const save = dialog.getByRole("button",{name:"Save order",exact:true});
     const oldPosition = dialog.getByRole("combobox",{name:"Position for Call the workshop team (currently 2)",exact:true});
     const nextPosition = dialog.getByRole("combobox",{name:"Position for Call the workshop team (currently 1)",exact:true});
-    const visibleOrder = () => page.locator(".fjg-focus-checklist .fjg-focus-action").allTextContents();
+    const visibleOrder = () => page.locator(".fjg-focus-checklist .fjg-focus-action-name").allTextContents();
     const original = await visibleOrder();
     assert.equal(original.length,2);
     await open.click();
@@ -809,4 +811,52 @@ async function checkChecklistOrder(page) {
     console.log(`PASS checklist reordering at ${width}px: Cancel, save, touch targets, and hidden slots`);
   }
   await page.evaluate(()=>{localStorage.removeItem("hideCompletedActions");localStorage.removeItem("hideDelegatedActions");});
+}
+
+async function checkActionRows(page) {
+  for (const width of [871, 386]) {
+    await page.setViewportSize({width,height:678});
+    await page.reload();
+    // Simulate an Obsidian theme adding an accent fill and a fixed button height.
+    await page.addStyleTag({content:".theme-light button { background: rgb(218, 211, 250) !important; height:44px!important; max-height:44px!important; } .theme-light button span { white-space:nowrap; }"});
+    const pane=page.getByRole("region",{name:"Primary focus list"});
+    await pane.getByRole("button",{name:/^Confirm advisor coverage/}).click();
+    const title=page.getByRole("button",{name:"Open action: Check draft schedule",exact:true});
+    const circle=page.getByRole("button",{name:"Complete Check draft schedule",exact:true});
+    assert.equal(await circle.getAttribute("aria-pressed"),"false");
+    for (const button of [title,circle]) {
+      assert.equal(await button.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+      const rect=await button.boundingBox();
+      assert.ok(rect.height>=44 && rect.width>=44);
+    }
+    assert.equal(await title.evaluate(el=>getComputedStyle(el).maxHeight),"none");
+    const wrapped=await title.evaluate(el=>{
+      const name=el.querySelector(".fjg-focus-action-name"), original=name.textContent;
+      name.textContent="A deliberately long action title that should wrap onto several lines while dates and status stay inside the action row. ".repeat(5);
+      const ok=el.getBoundingClientRect().height>44&&el.scrollWidth<=el.clientWidth;
+      name.textContent=original;
+      return ok;
+    });
+    assert.equal(wrapped,true,"Long action titles wrap and grow instead of overlapping other rows");
+    await title.click();
+    await page.getByRole("dialog",{name:"Check draft schedule",exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action").length),0,"Opening by title never checks the task off");
+    await page.reload();
+    await pane.getByRole("button",{name:/^Confirm advisor coverage/}).click();
+    await circle.click();
+    await page.getByRole("button",{name:"Reopen Check draft schedule",exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action").map(e=>e.patch)),[{status:"completed"}]);
+    assert.equal(await page.getByRole("dialog").count(),0,"Completion does not open the details");
+  }
+  await page.setViewportSize({width:871,height:678});
+  await page.reload();
+  await page.addStyleTag({content:".theme-light button { background: rgb(218,211,250) !important; }"});
+  const card=page.locator(".fjg-focus-dated-action").filter({hasText:"Follow up on the pod"});
+  const title=card.getByRole("button",{name:"Open action: Follow up on the pod",exact:true});
+  assert.equal(await title.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+  await title.click();
+  await page.getByRole("dialog",{name:"Follow up on the pod",exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action").length),0,"Opening a dated action does not change its status");
+  console.log("PASS Home checklist and dated action: transparent buttons, split hit targets, safe title navigation and circle-only completion.");
+  await page.setViewportSize({width:386,height:678});
 }

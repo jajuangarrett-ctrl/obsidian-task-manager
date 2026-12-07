@@ -1,5 +1,9 @@
 ## 0.30.52
 
+## 0.30.54
+
+- Remove theme-colored fills from Home action buttons. The circle toggles completion; the action title opens details. Long action titles and due/status lines wrap without clipping.
+
 ## 0.30.53
 
 - Open the interactive objective card from Talk to Vault by click or voice, with the chat preserved. Provide exact-file objective navigation to File Focus and File Focus Duo.
