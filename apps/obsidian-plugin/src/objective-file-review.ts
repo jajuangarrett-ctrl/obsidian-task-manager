@@ -15,7 +15,8 @@ const STATE_BYTES = 500_000;
 const MAX_OUTPUT_TOKENS = 25_000;
 const encoder = new TextEncoder();
 
-export interface ReviewTarget { id: string; observedPath: string }
+export interface ReviewTarget { id: string; observedPath: string; actionId?: string }
+export const reviewIdentity = (target: ReviewTarget) => target.actionId ? `action:${target.id}:${target.actionId}` : target.id;
 export interface ReviewContext {
   title: string; status: string; due: string; owner: string;
   updates: Array<{ timestamp: string; actor: string; text: string }>;
@@ -127,7 +128,7 @@ function loadSaved(raw: string | null, target: ReviewTarget): SavedObjectiveRevi
   try { value = JSON.parse(raw); } catch { throw collision(); }
   if (!isObject(value) || !exactKeys(value, [
       "format", "objectiveId", "reviewedAt", "model", "sources", "changes", "report",
-    ]) || value.format !== "fjg-objective-file-review-v1" || value.objectiveId !== target.id ||
+    ]) || value.format !== "fjg-objective-file-review-v1" || value.objectiveId !== reviewIdentity(target) ||
     !isString(value.reviewedAt, 32) || !Number.isFinite(Date.parse(value.reviewedAt)) || !isString(value.model, 80) ||
     !Array.isArray(value.sources) || value.sources.length > REVIEW_MAX_SOURCES || !validChanges(value.changes)) throw collision();
   const existingIds = new Set<string>(), existingPaths = new Set<string>();
@@ -456,9 +457,9 @@ export class ObjectiveFileReviewService {
     if (!plan || this.stopped) throw stale();
     this.plans.delete(prepared); // One explicit confirmed action, never a replay/autoretry.
     const { target, snapshot, raw, old } = plan;
-    if (this.running.has(target.id)) throw new ObjectiveFileReviewError("A file review is already running for this objective.");
+    if (this.running.has(reviewIdentity(target))) throw new ObjectiveFileReviewError("A file review is already running for this objective.");
     const controller = new AbortController();
-    this.running.set(target.id, controller);
+    this.running.set(reviewIdentity(target), controller);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const assertUnchanged = async () => {
@@ -496,7 +497,7 @@ export class ObjectiveFileReviewService {
       }
       await assertUnchanged();
       const review: SavedObjectiveReview = {
-        format: "fjg-objective-file-review-v1", objectiveId: target.id, reviewedAt: new Date().toISOString(),
+        format: "fjg-objective-file-review-v1", objectiveId: reviewIdentity(target), reviewedAt: new Date().toISOString(),
         model: plan.willContactOpenAI ? REVIEW_MODEL : old?.model || "local-coverage",
         report, sources: plan.sources, changes: plan.changes,
       };
@@ -506,7 +507,7 @@ export class ObjectiveFileReviewService {
       return { kind: "saved", review };
     } finally {
       if (timer !== undefined) clearTimeout(timer);
-      this.running.delete(target.id);
+      this.running.delete(reviewIdentity(target));
     }
   }
 }

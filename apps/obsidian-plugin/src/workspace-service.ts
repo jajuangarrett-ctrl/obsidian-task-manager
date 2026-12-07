@@ -1,6 +1,6 @@
 import { isObjectiveFileName, namedStem, objectiveFileName, taskArtifactPathParts, updateNamesForTask } from "./objective-file-names";
 import type { ObjectiveSelection } from "./objective-selection";
-import { isReviewArtifact, retargetSavedReview } from "./objective-file-review";
+import { isReviewArtifact, retargetSavedReview, type ReviewTarget } from "./objective-file-review";
 import { VaultObjectiveReviewWorkspace } from "./objective-file-review-vault";
 import { movedPath, rewriteMovedLinks } from "./move-links";
 import { DeleteConfirmation, DeletePreview, ObjectiveDeleteTransaction, previewObjectiveDelete } from "./objective-delete";
@@ -1223,6 +1223,9 @@ export class TaskWorkspaceService {
     if (!/^Subtasks\/[^/\\]+$/.test(relative) || relative.split("/").some((part) => part === "." || part === "..")) {
       throw new Error("Invalid subtask attachment directory.");
     }
+    const key = relative.normalize("NFC").toLocaleLowerCase();
+    if (task.record.subtasks.some(item => item.id !== subtaskId && item.attachment_folder.normalize("NFC").toLocaleLowerCase() === key))
+      throw Error("This action attachment folder is shared with another action. Resolve the duplicate before opening or editing files.");
     return normalizePath(`${this.relatedFilesPath(task)}/${relative}`);
   }
 
@@ -1385,6 +1388,56 @@ export class TaskWorkspaceService {
     } : item));
   }
 
+  async patchActionDetails(target: ReviewTarget, original: TaskSubtask,
+    fields: Pick<TaskSubtask, "title" | "status" | "due" | "notes" | "scheduled_for" | "delegated_to">): Promise<void> {
+    const title = fields.title.trim();
+    if (!title || !isRecognizedTaskStatus(fields.status)) throw Error("Enter a title and a valid action status.");
+    const patch = { ...fields, title, due: validatePlanningDay(fields.due),
+      scheduled_for: validatePlanningDay(fields.scheduled_for ?? ""), delegated_to: fields.delegated_to?.trim().replace(/[\r\n]+/g, " ") || "" };
+    await this.processActionDetails(target, action => {
+      const changes: Partial<typeof patch> = {};
+      const set = <K extends keyof typeof patch>(key: K) => {
+        if ((original[key] ?? "") === (patch[key] ?? "")) return;
+        if ((original[key] ?? "") !== (action[key] ?? "")) throw Error("This action changed while you were editing. Reopen it before saving.");
+        changes[key] = patch[key];
+      };
+      (Object.keys(patch) as Array<keyof typeof patch>).forEach(set);
+      if (!Object.keys(changes).length) return action;
+      const next: TaskSubtask = { ...action, ...changes };
+      if (!next.scheduled_for) delete next.scheduled_for;
+      if (!next.delegated_to) delete next.delegated_to;
+      next.completed = next.status === "completed";
+      return next;
+    });
+  }
+
+  async appendActionUpdate(target: ReviewTarget, text: string): Promise<void> {
+    const clean = text.trim();
+    if (!clean || clean.length > 8000) throw Error("Enter an action update of 1 to 8,000 characters.");
+    await this.processActionDetails(target, action => ({
+      ...action, history: [action.history, `### ${new Date().toISOString()}
+
+${clean}`].filter(Boolean).join("\n\n")
+    }));
+  }
+
+  private async processActionDetails(target: ReviewTarget, change: (action: TaskSubtask) => TaskSubtask): Promise<void> {
+    const task = this.getById(target.id), file = task.taskFile;
+    if (task.archived || file.path !== target.observedPath || !target.actionId) throw Error("This action moved or is read-only. Reopen it first.");
+    await this.app.vault.process(file, source => {
+      const { record } = parseTaskMarkdown(source);
+      const matches = record.subtasks.filter(action => action.id === target.actionId);
+      if (file.path !== target.observedPath || record.task_id !== target.id || matches.length !== 1 ||
+          record.status === "completed" || record.status === "archived" || record.converted_to)
+        throw Error("This action moved or is read-only. Reopen it first.");
+      const old = matches[0], next = change(old);
+      if (next === old) return source;
+      return patchConversionMetadata(source, { subtasks: record.subtasks.map(action => action.id === old.id ? next : action),
+        updated_at: new Date().toISOString() });
+    });
+    await this.refresh();
+  }
+
   /** Commit only the selected action deadline, checking the latest note inside the vault write. */
   async setActionDueFromVoice(task: IndexedTask, previous: TaskSubtask, due: string, active: () => boolean): Promise<{ parent: IndexedTask; action: TaskSubtask }> {
     const { task_id: id, updated_at: updated } = task.record;
@@ -1527,7 +1580,9 @@ export class TaskWorkspaceService {
       const history = source.updatesFile ? await this.app.vault.read(source.updatesFile) : "";
       await this.writeSubtasks(parentId, (items) => items.map((item) => item.id === sub.id ? {
         ...item, status: source.record.status, completed: source.record.status === "completed", due: source.record.due,
-        notes: source.notes, history, source_task_id: sourceId
+        notes: source.notes, history, source_task_id: sourceId,
+        ...(source.record.scheduled_for ? { scheduled_for: source.record.scheduled_for } : {}),
+        ...(source.record.delegated_to ? { delegated_to: source.record.delegated_to } : {})
       } : item));
       if (sourceFolder instanceof TFolder) {
         await this.app.fileManager.renameFile(sourceFolder, destination);
@@ -1563,7 +1618,7 @@ export class TaskWorkspaceService {
     const sourcePath = await this.ensureSubtaskFolder(parentId, subtaskId);
     const sourceFolder = this.app.vault.getAbstractFileByPath(sourcePath);
     if (!(sourceFolder instanceof TFolder)) throw new Error("Subtask folder missing.");
-    const created = await this.createTask({ title: sub.title, status: sub.status, due: sub.due, project: parent.record.project, details: sub.notes });
+    const created = await this.createTask({ title: sub.title, status: sub.status, due: sub.due, scheduledFor: sub.scheduled_for, delegatedTo: sub.delegated_to, project: parent.record.project, details: sub.notes });
     const destination = `${this.relatedFilesPath(created)}/Subtask materials`;
     const referenceSnapshots = await this.projectChangeReferenceSnapshots(created.record.task_id, [{ from: sourcePath, to: destination }]);
     let moved = false;

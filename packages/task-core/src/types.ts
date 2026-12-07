@@ -25,6 +25,8 @@ export interface TaskSubtask {
   due: string;
   notes: string;
   history: string;
+  scheduled_for?: string;
+  delegated_to?: string;
   source_task_id: string;
   /** Relative to the parent's Files directory; survives relocation and rename. */
   attachment_folder: string;

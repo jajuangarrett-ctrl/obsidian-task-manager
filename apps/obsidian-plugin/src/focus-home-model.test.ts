@@ -98,3 +98,17 @@ it("lists each open action on its own deadline without moving or duplicating its
   expect(groups("upcoming").find(g=>g.key==="2026-12-03")).toBeUndefined();
   expect(groups("upcoming").find(g=>g.key==="2026-12-04")?.actions[0].action.title).toBe("Pod follow-up");
 });
+
+it("keeps an action's When, deadline and delegate independent and surfaces Waiting actions", () => {
+  const action = { id: "action-one", title: "Send agenda", completed: false, status:"waiting" as const,
+    due:"2026-12-03", scheduled_for:anchor, delegated_to:"Robin",
+    notes:"Action notes", history:"A dated update", source_task_id:"", attachment_folder:"Subtasks/Send agenda" };
+  const task = make("Meeting", "do-soon", "2026-12-08", "", { subtasks:[action] });
+  expect(focusGroups([task], "today", anchor, []).flatMap(group => group.actions.map(x => x.action))).toEqual([action]);
+  expect(focusGroups([task], "upcoming", anchor, []).find(group => group.key === action.due)?.actions[0].action).toEqual(action);
+  expect(focusGroups([task], "waiting", anchor, [], "robin").flatMap(group => group.actions).map(x => x.action.id)).toEqual([action.id]);
+  const record = parseTaskMarkdown(renderTaskMarkdown(task.record)).record;
+  expect(record.due).toBe("2026-12-08");
+  expect(record.scheduled_for).toBeUndefined();
+  expect(record.subtasks).toEqual([action]);
+});

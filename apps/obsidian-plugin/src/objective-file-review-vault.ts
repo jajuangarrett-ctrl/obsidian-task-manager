@@ -26,7 +26,7 @@ const invalidStorage = () => new ObjectiveFileReviewError("The saved-review fold
 const encloses = (root: string, child: string) => child.startsWith(root + "/");
 const errno = (error: unknown) => (error as { code?: string } | null)?.code;
 
-type SafeScope = { task: IndexedTask; files: string; stateFolder: string; state: string };
+type SafeScope = { action?: IndexedTask["record"]["subtasks"][number]; task: IndexedTask; files: string; stateFolder: string; state: string };
 
 function exclusiveFilesPath(task: IndexedTask): string {
   const canonical = taskArtifactPathParts(task.taskFile.path);
@@ -74,11 +74,25 @@ export class VaultObjectiveReviewWorkspace implements ReviewWorkspace {
     const expectedFiles = exclusiveFilesPath(task);
     if (!expectedFiles || files !== expectedFiles || !safeReviewPath(files) ||
         (task.relocatedBundle || task.legacyWorkspace) && task.taskFile.parent?.path !== task.folderPath) throw invalidScope();
+    let action: SafeScope["action"];
+    let stateName = target.id;
+    if (target.actionId !== undefined) {
+      // Pin the exact action and require a dedicated, non-shared folder.
+      if (!/^[A-Za-z0-9_-]{1,80}$/.test(target.actionId) || target.id.length > 80) throw invalidScope();
+      const matches = task.record.subtasks.filter(item => item.id === target.actionId);
+      action = matches[0];
+      if (matches.length !== 1 || !/^Subtasks\/[^/\\]+$/.test(action.attachment_folder) ||
+        !safeReviewPath(action.attachment_folder) || task.record.subtasks.some(item =>
+          item.id !== action!.id && item.attachment_folder.normalize("NFC").toLocaleLowerCase() === action!.attachment_folder.normalize("NFC").toLocaleLowerCase())) throw invalidScope();
+      files += "/" + action.attachment_folder;
+      if (!safeReviewPath(files)) throw invalidScope();
+      stateName = `action.${target.id}.${action.id}`;
+    }
     const active = this.getSettings().activeRoot;
     if (!safeReviewPath(active)) throw invalidStorage();
     const stateFolder = active + "/" + REVIEW_STORE_FOLDER;
     if (files === stateFolder || encloses(stateFolder, files) || encloses(files, stateFolder)) throw invalidScope();
-    return { task, files, stateFolder, state: stateFolder + "/" + target.id + REVIEW_STORE_SUFFIX };
+    return { task, action, files, stateFolder, state: stateFolder + "/" + stateName + REVIEW_STORE_SUFFIX };
   }
 
   private desktop(): DesktopRuntime | null {
@@ -117,7 +131,7 @@ export class VaultObjectiveReviewWorkspace implements ReviewWorkspace {
     try {
       const physical = desktop ? await this.audit(desktop, target.observedPath, false) : null;
       if ((physical?.stat.size ?? file.stat.size) > MAX_NOTE_BYTES ||
-          parseTaskMarkdown(await this.app.vault.read(file)).record.task_id !== target.id) throw stale();
+          !this.matchesCanonical(target, selected, await this.app.vault.read(file))) throw stale();
       if (desktop) {
         const latest = await this.audit(desktop, target.observedPath, false);
         if (!physical || !latest || statKey(physical.stat) !== statKey(latest.stat)) throw stale();
@@ -128,9 +142,18 @@ export class VaultObjectiveReviewWorkspace implements ReviewWorkspace {
     return current;
   }
 
+  private matchesCanonical(target: ReviewTarget, scope: SafeScope, markdown: string): boolean {
+    const record = parseTaskMarkdown(markdown).record;
+    if (record.task_id !== target.id) return false;
+    if (!scope.action) return true;
+    const matchingPath = (path: string) => path.normalize("NFC").toLocaleLowerCase() === scope.action!.attachment_folder.normalize("NFC").toLocaleLowerCase();
+    return record.subtasks.filter(item => matchingPath(item.attachment_folder)).length === 1 &&
+      record.subtasks.some(item => item.id === scope.action!.id && item.attachment_folder === scope.action!.attachment_folder);
+  }
+
   async snapshot(target: ReviewTarget): Promise<ReviewScope> {
     const desktop = this.desktop();
-    const { task, files, stateFolder } = await this.verifyCanonical(target, desktop);
+    const { task, action, files, stateFolder } = await this.verifyCanonical(target, desktop);
     const folder = this.app.vault.getAbstractFileByPath(files);
     const physicalFolder = desktop ? await this.audit(desktop, files, true, true) : null;
     if ((folder && !(folder instanceof TFolder)) || (desktop && Boolean(folder) !== Boolean(physicalFolder))) throw invalidScope();
@@ -178,7 +201,7 @@ export class VaultObjectiveReviewWorkspace implements ReviewWorkspace {
     result.sort((a,b) => a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0);
     const scopeKey = JSON.stringify([target.observedPath, files, stateFolder, this.objectId(task.taskFile),
       folder instanceof TFolder ? this.objectId(folder) : null, physicalFolder?.stat.ino ?? null]);
-    return { title: task.record.title, scopeKey, files: result };
+    return { title: action?.title ?? task.record.title, scopeKey, files: result };
   }
 
   async openSource(target: ReviewTarget, relativePath: string): Promise<void> {
@@ -196,6 +219,7 @@ export class VaultObjectiveReviewWorkspace implements ReviewWorkspace {
   async readSource(target: ReviewTarget, file: ReviewWorkspaceFile): Promise<ArrayBuffer> {
     const { files } = this.scope(target);
     if (!safeReviewPath(file.relativePath) || isReviewArtifact(file.relativePath.split("/").at(-1) ?? "")) throw invalidScope();
+    if (target.actionId) await this.verifyCanonical(target, this.desktop());
     const name = files + "/" + file.relativePath;
     const entry = this.app.vault.getAbstractFileByPath(name);
     if (!(entry instanceof TFile) || entry.path !== name) throw stale();

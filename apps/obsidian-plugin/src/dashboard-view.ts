@@ -1,3 +1,4 @@
+import { renderActionWorkspaceButton } from "./action-workspace-modal";
 import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { FocusHome } from "./focus-home";
@@ -1171,6 +1172,7 @@ export class TaskDashboardView extends ItemView {
         if (sub.due) line.createSpan({ text: `Due ${sub.due}`, cls: "fjg-task-static-meta" });
         const copy = line.createEl("button", { text: "Copy path", attr: { "aria-label": `Copy action folder path for ${sub.title}` } });
         copy.addEventListener("click", () => void run(async () => { await navigator.clipboard.writeText(taskFolderClipboardPath(await service.ensureSubtaskFolder(taskId, sub.id))); new Notice("Action folder path copied."); }));
+        renderActionWorkspaceButton(line, task, sub, this.taskPlugin);
         if (canEdit) {
           for (const direction of ["up", "down"] as const) {
             const move = line.createEl("button", { text: direction === "up" ? "↑ Move up" : "↓ Move down", cls: "fjg-action-move",

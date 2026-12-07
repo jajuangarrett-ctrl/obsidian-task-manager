@@ -239,3 +239,32 @@ it("recognizes readable objective filenames in the canonical split Tasks and Fil
   const bytes = await f.workspace.readSource(titleTarget, scope.files[0]);
   expect(new TextDecoder().decode(bytes)).toBe("Owned notes");
 });
+
+it("pins an action review to its own directory and its own saved review, and refuses shared folders", async () => {
+  const f = fixture();
+  const parent = f.task("tsk_parent", root + "/Tasks/Parent/task.md", root + "/Files/Parent");
+  const sub = (id: string, title: string) => ({ id, title, completed: false, status:"do-soon" as const,
+    due:"", notes:"", history:"", source_task_id:"", attachment_folder:`Subtasks/${title}` });
+  parent.record.subtasks = [sub("one","First"),sub("two","Second")];
+  const update = () => f.bytes.set(parent.taskFile.path, renderTaskMarkdown(parent.record, "Private parent text"));
+  update();
+  const scope = { id: "tsk_parent", observedPath: parent.taskFile.path, actionId:"one" };
+  const siblingScope = { ...scope, actionId:"two" };
+  const folder = root + "/Files/Parent";
+  f.file(folder + "/Parent.md", "Private parent evidence");
+  f.file(folder + "/Subtasks/First/Owned.md", "First action evidence");
+  f.file(folder + "/Subtasks/Second/Sibling.md", "Private sibling evidence");
+  const plan = await f.workspace.snapshot(scope);
+  expect(plan.title).toBe("First");
+  expect(plan.files.map(file => file.relativePath)).toEqual(["Owned.md"]);
+  await expect(f.workspace.openSource(scope,"Sibling.md")).rejects.toThrow();
+  await expect(f.workspace.openSource(scope,"Parent.md")).rejects.toThrow();
+  await f.workspace.save(scope, null, "first-scope-state");
+  expect(await f.workspace.load(scope)).toBe("first-scope-state");
+  expect(await f.workspace.load(siblingScope)).toBeNull();
+  expect(await f.workspace.load({ id:scope.id, observedPath:scope.observedPath })).toBeNull();
+  parent.record.subtasks[1].attachment_folder = "Subtasks/first";
+  update();
+  await expect(f.workspace.snapshot(scope)).rejects.toThrow("exclusive Files");
+  await expect(f.workspace.readSource(scope, plan.files[0])).rejects.toThrow();
+});

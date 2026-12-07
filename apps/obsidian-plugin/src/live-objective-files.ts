@@ -44,6 +44,12 @@ export class LiveObjectiveFiles {
     if (name === "read_current_objective") {
       parseArgs(raw, []);
       const task = this.current();
+      if (this.scope.actionId) {
+        const action = task.record.subtasks.find(item => item.id === this.scope.actionId)!;
+        return { title: action.title, status: action.status, due: action.due, planned: action.scheduled_for,
+          delegated_to: action.delegated_to, notes: action.notes.slice(0, 12000), notes_truncated: action.notes.length > 12000,
+          updates: action.history.slice(0, 6000), updates_truncated: action.history.length > 6000 };
+      }
       return {
         title: task.record.title, status: task.record.status, due: task.record.due, planned: task.record.scheduled_for,
         notes: task.notes.slice(0, 12000), notes_truncated: task.notes.length > 12000,
@@ -89,6 +95,8 @@ export class LiveObjectiveFiles {
     const task = this.resolve(this.scope.id);
     if (task.record.task_id !== this.scope.id || task.taskFile.path !== this.scope.observedPath)
       throw Error("This objective moved or changed. Close the chat and reopen it from the objective.");
+    if (this.scope.actionId && task.record.subtasks.filter(item => item.id === this.scope.actionId).length !== 1)
+      throw Error("This action is no longer available. Close the chat and reopen it.");
     return task;
   }
 

@@ -72,18 +72,27 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
     seen.add(r.task_id);
     const done = r.status === "completed";
     const dateList = list === "today" || list === "upcoming" || list === "past-due";
-    if (!done && dateList) {
+    if (!done && (dateList || list === "waiting" || list === "someday")) {
       const parentText = [r.title,r.project,...r.tags].join(" ").toLocaleLowerCase();
       const actionIds = new Set<string>();
       for (const action of r.subtasks) {
-        const due = planningDay(action.due);
-        if (!due || action.completed || action.status === "completed" || action.status === "archived"
-          || actionIds.has(action.id) || (needle && !parentText.includes(needle) && !action.title.toLocaleLowerCase().includes(needle))) continue;
+        const due = planningDay(action.due), plan = planningDay(action.scheduled_for);
+        if (action.completed || action.status === "completed" || action.status === "archived" ||
+            actionIds.has(action.id) || (needle && !parentText.includes(needle) &&
+              ![action.title,action.delegated_to].join(" ").toLocaleLowerCase().includes(needle))) continue;
         actionIds.add(action.id);
+        const dates = [plan,due].filter(Boolean).sort();
         const entry = {task, action, due};
-        if (due < today && list !== "upcoming") add("0-overdue",list === "today" ? "Past Due" : "",undefined,undefined,entry);
-        else if (due === today && list === "today") add("1-today","Today",undefined,today,entry);
-        else if (due > today && list === "upcoming") add(due,due === addFocusDays(today,1) ? "Tomorrow" : focusDayLabel(due),undefined,due,entry);
+        if (list === "waiting" ? action.status === "waiting" : list === "someday" && action.status === "on-hold")
+          add("list","",undefined,undefined,entry);
+        else if (due && due < today && (list === "today" || list === "past-due"))
+          add("0-overdue",list === "today" ? "Past Due" : "",undefined,undefined,entry);
+        else if (list === "today" && dates[0] && dates[0] <= today)
+          add("1-today","Today",undefined,today,entry);
+        else if (list === "upcoming") {
+          const day = dates.find(date=>date>today);
+          if (day) add(day,day === addFocusDays(today,1) ? "Tomorrow" : focusDayLabel(day),undefined,day,entry);
+        }
       }
     }
     if (needle && ![r.title,r.project,...r.tags,...r.subtasks.map(x=>x.title)].join(" ").toLocaleLowerCase().includes(needle)) continue;

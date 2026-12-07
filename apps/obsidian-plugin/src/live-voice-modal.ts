@@ -66,11 +66,11 @@ export class LiveVoiceModal extends Modal {
 
   matchesObjective(scope?: LiveObjectiveScope): boolean {
     const current = this.objectiveChat?.objective;
-    return scope?.id === current?.id && scope?.observedPath === current?.observedPath;
+    return scope?.id === current?.id && scope?.observedPath === current?.observedPath && scope?.actionId === current?.actionId;
   }
 
   onOpen(): void {
-    this.titleEl.setText(this.objectiveChat ? "Chat with this objective" : "Talk to Vault");
+    this.titleEl.setText(this.objectiveChat ? (this.objectiveChat.objective.actionId ? "Chat with this action" : "Chat with this objective") : "Talk to Vault");
     this.modalEl.addClass("fjg-live-modal");
     this.attachMobileLayout();
     if (this.rendered) return;
@@ -79,7 +79,7 @@ export class LiveVoiceModal extends Modal {
     if (this.objectiveChat) root.addClass("fjg-live-objective-chat");
     const info = root.createDiv({ cls: "fjg-live-info" });
     info.createEl("p", { text: this.objectiveChat
-      ? `${this.objectiveChat.objective.title} · Read-only · This objective and its Files folder only`
+      ? `${this.objectiveChat.objective.title} · Read-only · This ${this.objectiveChat.objective.actionId ? "action" : "objective"} and its Files folder only`
       : "Ask about your objectives or say what to change. Clear requests save immediately.", cls: "fjg-live-intro" });
     info.createEl("p", { text: microphoneDisclosure, cls: "fjg-live-caption" });
     this.status = root.createEl("p", { text: "Microphone off — press Start conversation", cls: "fjg-live-status", attr: { role: "status", "aria-live": "polite" } });
@@ -157,9 +157,9 @@ export class LiveVoiceModal extends Modal {
     form.createEl("button", { text: "×", cls: "fjg-live-hide-keyboard", type: "button", attr: { "aria-label": "Hide typing" } })
       .addEventListener("click", () => { setTyping(false); void this.dockBesideCurrentView(); });
     const label = form.createEl("label");
-    const inputLabel = this.objectiveChat ? "Message this objective" : "Message your dashboard";
+    const inputLabel = this.objectiveChat ? (this.objectiveChat.objective.actionId ? "Message this action" : "Message this objective") : "Message your dashboard";
     label.createSpan({ text: inputLabel, cls: "fjg-live-input-label" });
-    this.textInput = label.createEl("input", { type: "text", placeholder: this.objectiveChat ? "Ask about this objective’s files…" : "Ask a question or request a change…", attr: { maxlength: "4000", "aria-label": inputLabel, enterkeyhint: "send", autocapitalize: "none" } });
+    this.textInput = label.createEl("input", { type: "text", placeholder: this.objectiveChat ? (this.objectiveChat.objective.actionId ? "Ask about this action’s files…" : "Ask about this objective’s files…") : "Ask a question or request a change…", attr: { maxlength: "4000", "aria-label": inputLabel, enterkeyhint: "send", autocapitalize: "none" } });
     this.textButton = form.createEl("button", { text: "Send", type: "submit", attr: { "aria-label": "Send message" } });
     form.addEventListener("submit", event => { event.preventDefault(); void this.submitText(); });
   }
@@ -546,7 +546,7 @@ export class LiveVoiceModal extends Modal {
       root.classList.add("fjg-live-lane-root");
       this.lane = root.createEl("aside", { cls: "fjg-live-lane", attr: { "aria-label": this.objectiveChat ? "Objective conversation" : "Talk to Vault conversation" } });
       const header = this.lane.createDiv({ cls: "fjg-live-lane-header" });
-      header.createEl("h2", { text: this.objectiveChat ? "Chat with this objective" : "Talk to Vault" });
+      header.createEl("h2", { text: this.objectiveChat ? (this.objectiveChat.objective.actionId ? "Chat with this action" : "Chat with this objective") : "Talk to Vault" });
       header.createEl("button", { text: "Close", attr: { "aria-label": "Close conversation" } }).addEventListener("click", () => this.close());
       this.lane.appendChild(this.contentEl);
     }

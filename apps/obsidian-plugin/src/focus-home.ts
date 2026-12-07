@@ -5,7 +5,7 @@ import { canTransition, planningDay, statusLabel, validatePlanningDay, type Task
 import type FjgTaskManagerPlugin from "../main";
 import type { IndexedTask } from "./workspace-service";
 import { mountExpandedContent } from "./lazy-details";
-import { SubtaskEditModal } from "./subtask-modals";
+import { renderActionWorkspaceButton } from "./action-workspace-modal";
 import { objectiveAreas } from "./area-model";
 import { localDateKey } from "./dashboard-date";
 import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
@@ -288,29 +288,10 @@ export class FocusHome {
       },{checklist:true,disabled:done});
       const actionDay=planningDay(action.due);
       if(actionDay)check.lastElementChild?.createEl("small",{text:`${scheduled && actionDay < today ? "Past due" : "Due"} ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
-      if(!done)button(row,"",()=>run(async()=>{
-        const readAction=()=>{
-          const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
-          if(!fresh||fresh.status==="archived"||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
-          return fresh;
-        };
-        const selected={...readAction()};
-        const {title,due,notes,status}=selected;
-        new SubtaskEditModal(this.plugin.app,selected,async(nextTitle,nextDue,nextNotes,nextStatus)=>{
-          const fresh=readAction();
-          const before={title,due,notes,status};
-          const next={title:nextTitle,due:nextDue,notes:nextNotes,status:nextStatus};
-          const patch: Partial<typeof next> = {};
-          const copyChange=<K extends keyof typeof next>(key:K)=>{
-            if(next[key]===(before[key]??""))return;
-            if(fresh[key]!==before[key])throw new Error("This action changed while you were editing. Reopen it before saving.");
-            patch[key]=next[key];
-          };
-          (Object.keys(next) as (keyof typeof next)[]).forEach(copyChange);
-          if(Object.keys(patch).length)await this.plugin.workspaceService.updateSubtask(id,action.id,patch);
-          this.plugin.refreshDashboard();
-        }).open();
-      }),{cls:"fjg-focus-action-edit",icon:"pencil",label:`Edit action ${action.title}`});
+      if (action.status !== "do-soon" && !action.completed) check.lastElementChild?.createEl("small",{text:statusLabel(action.status),cls:"fjg-focus-action-due"});
+      const plan=planningDay(action.scheduled_for);
+      if(plan) check.lastElementChild?.createEl("small",{text:`Planned ${focusDayLabel(plan)}`,cls:"fjg-focus-action-due"});
+      renderActionWorkspaceButton(row,task,action,this.plugin,true);
     };
     const renderDetails=(detail:HTMLElement,task:IndexedTask,pane:Pane,full=false)=>{
       const r=task.record,id=r.task_id,done=r.status==="completed";

@@ -756,8 +756,8 @@ export default class FjgTaskManagerPlugin extends Plugin {
     this.refreshDashboard();
   }
 
-  openObjectiveFileReview(taskId: string, observedPath: string, mode: ObjectiveFileReviewMode): void {
-    const target = { id: taskId, observedPath };
+  openObjectiveFileReview(taskId: string, observedPath: string, mode: ObjectiveFileReviewMode, actionId?: string): void {
+    const target = { id: taskId, observedPath, actionId };
     new ObjectiveFileReviewModal(this.app, this.objectiveFileReviewService, target, mode,
       (source) => this.objectiveFilesWorkspace.openSource(target, source.path)).open();
   }
@@ -1095,11 +1095,13 @@ export default class FjgTaskManagerPlugin extends Plugin {
     }, 500);
   }
 
-  openObjectiveChat(id: string, observedPath: string, host?: HTMLElement): void {
+  openObjectiveChat(id: string, observedPath: string, host?: HTMLElement, actionId?: string): void {
     try {
       const task = this.workspaceService.getById(id);
       if (task.taskFile.path !== observedPath) throw new Error("This objective moved. Reopen it before starting chat.");
-      this.openLiveVoice(undefined, { id, observedPath, title: task.record.title }, host);
+      const matching = actionId ? task.record.subtasks.filter(item => item.id === actionId) : [];
+      if (actionId && matching.length !== 1) throw Error("This action is no longer available.");
+      this.openLiveVoice(undefined, { id, observedPath, actionId, title: matching[0]?.title ?? task.record.title }, host);
     } catch (error) {
       new Notice(error instanceof Error ? error.message : "Could not open this objective chat.");
     }
@@ -1119,7 +1121,7 @@ export default class FjgTaskManagerPlugin extends Plugin {
       local_date: new Date().toLocaleDateString("en-CA"),
       time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(scope
-        ? { dashboard: "One selected objective and its owned files; read-only." }
+        ? { dashboard: scope.actionId ? "One selected action, not its parent or siblings, and its exclusively owned files; read-only. The tools have objective in their names but only return this action." : "One selected objective and its owned files; read-only." }
         : { dashboard: context?.() || "All objectives; no specific objective selected.",
             active_objectives: this.workspaceService.list().length })
     });

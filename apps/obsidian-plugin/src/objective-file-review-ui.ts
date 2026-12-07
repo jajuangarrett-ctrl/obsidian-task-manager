@@ -16,14 +16,15 @@ export type ObjectiveFileReviewMode = "review" | "view";
 export function renderObjectiveFileReviewActions(
   parent: HTMLElement,
   open: (mode: ObjectiveFileReviewMode) => void,
-  openChat?: () => void
+  openChat?: () => void,
+  scope: "objective" | "action" = "objective",
 ): void {
   const actions = parent.createDiv({
     cls: "fjg-objective-review-actions",
-    attr: { role: "group", "aria-label": "Objective file review" }
+    attr: { role: "group", "aria-label": scope === "action" ? "Action file review" : "Objective file review" }
   });
   if (openChat) {
-    const chat = actions.createEl("button", { text: "Chat with this objective", attr: { type: "button" } });
+    const chat = actions.createEl("button", { text: `Chat with this ${scope}`, attr: { type: "button" } });
     chat.addEventListener("click", openChat);
   }
   for (const [label, mode] of [["Review Files", "review"], ["View Review", "view"]] as const) {
@@ -42,6 +43,7 @@ export function renderObjectiveFilesDisclosure(
     openChat?: () => void;
     initiallyOpen?: boolean;
     onToggle?: (open: boolean) => void;
+    scope?: "objective" | "action";
   },
   render: (parent: HTMLElement) => void,
 ): void {
@@ -53,7 +55,7 @@ export function renderObjectiveFilesDisclosure(
     text: `Files · ${options.count}`,
     attr: { type: "button", "aria-label": `Files · ${options.count}`, "aria-controls": regionId, "aria-expanded": "false" }
   });
-  renderObjectiveFileReviewActions(header, options.openReview, options.openChat);
+  renderObjectiveFileReviewActions(header, options.openReview, options.openChat, options.scope);
   const list = region.createDiv({ cls: "fjg-objective-files-content", attr: { id: regionId } });
   let expanded = false, mounted = false;
   const update = (open: boolean) => {
@@ -106,7 +108,7 @@ export class ObjectiveFileReviewModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("fjg-objective-review-modal");
     this.contentEl.addClass("fjg-objective-review-content");
-    this.setTitle(this.mode === "review" ? "Review Files" : "View Review");
+    this.setTitle(this.target.actionId ? (this.mode === "review" ? "Review Action Files" : "View Action Review") : (this.mode === "review" ? "Review Files" : "View Review"));
     if (this.mode === "review") void this.prepare();
     else void this.showSaved();
   }
@@ -382,7 +384,7 @@ export class ObjectiveFileReviewModal extends Modal {
     const included = sources.filter(source => source.state === "included").length;
     section.createEl("p", {
       text: sources.length ? `${included} of ${sources.length} files included. ${sources.length - included} not included.`
-        : "No files were found in this objective’s Files folder.",
+         : "No files were found in this Files folder.",
     });
     if (!sources.length) return;
     const details = section.createEl("details", { cls: "fjg-objective-review-details" });

@@ -55,3 +55,16 @@ describe("read-only objective chat", () => {
     await expect(f.run("read_objective_file", { relative_path: file.relativePath, offset: 0 })).rejects.toThrow("ended");
   });
 });
+
+it("reads only the selected action, not parent text, dates or sibling details", async () => {
+  const f = setup();
+  const action = (id: string, notes: string) => ({ id, title:id, completed:false, status:"waiting" as const,
+    due:"2026-12-09", notes, history:"action update", source_task_id:"", attachment_folder:`Subtasks/${id}` });
+  f.task.record.subtasks = [action("alpha","alpha notes"),action("beta","private sibling notes")];
+  const tools = new LiveObjectiveFiles({ ...identity, actionId:"alpha" }, f.workspace, f.resolve, () => true);
+  const response = await tools.execute("read_current_objective","{}");
+  expect(response).toMatchObject({title:"alpha",notes:"alpha notes",due:"2026-12-09",updates:"action update"});
+  expect(JSON.stringify(response)).not.toMatch(/private sibling|Notes on objective|2026-12-08/);
+  f.task.record.subtasks.shift();
+  await expect(tools.execute("read_current_objective","{}")).rejects.toThrow("no longer available");
+});

@@ -1,3 +1,4 @@
+import { renderActionWorkspaceButton } from "./action-workspace-modal";
 import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { isConvertedOriginal } from "@fjg/task-core";
@@ -237,11 +238,12 @@ export class ObjectiveWorkspaceContent {
     renderChecklistOrderButton(parent, task, visible.filter(action => action.status !== "archived"), this.plugin, () => void this.render());
     if (actions.length && !visible.length) parent.createEl("p", { text: hiddenChecklistMessage(actions), cls: "fjg-checklist-empty" });
     for (const sub of visible) {
-      const row = parent.createEl(this.mobileOverview ? "label" : "div", { cls: "fjg-workspace-action" });
+      const row = parent.createEl("div", { cls: "fjg-workspace-action" });
       const check = row.createEl("input", { type: "checkbox", attr: { "aria-label": `Complete ${sub.title}` } });
       check.checked = sub.completed;
       check.disabled = this.mobileOverview === "app" ? !canEditAppObjective(task) : task.archived;
       row.createSpan({ text: `${sub.title} · ${statusLabel(sub.status)}${sub.due ? ` · Due ${sub.due}` : ""}` });
+      renderActionWorkspaceButton(row, task, sub, this.plugin);
       check.addEventListener("change", async () => {
         check.disabled = true;
         try {
