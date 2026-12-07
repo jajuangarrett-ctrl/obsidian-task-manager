@@ -1,3 +1,5 @@
+import { ObjectiveCardView } from "./src/objective-card-view";
+import { OBJECTIVE_CARD_VIEW } from "./src/objective-card-view-type";
 import { revealInFileFocus } from "./src/file-focus-integration";
 import { DeleteCapabilities, validDeleteProtocol } from "./src/delete-capability";
 import { DeleteObjectiveModal } from "./src/delete-objective-modal";
@@ -91,6 +93,7 @@ export default class FjgTaskManagerPlugin extends Plugin {
 
     this.registerView(TASK_DASHBOARD_VIEW, (leaf) => new TaskDashboardView(leaf, this));
     this.registerView(OBJECTIVES_APP_VIEW, (leaf) => new ObjectivesAppView(leaf, this));
+    this.registerView(OBJECTIVE_CARD_VIEW, leaf => new ObjectiveCardView(leaf, this));
     this.registerView(LIVE_CONVERSATION_VIEW, leaf => new LiveConversationView(leaf));
     this.addCommand({ id: "talk-to-dashboard", name: "Talk to Dashboard", callback: () => this.openLiveVoice() });
     this.addRibbonIcon("list-checks", "Open FJG Objective Manager", () => this.activateDashboard());
@@ -264,6 +267,7 @@ export default class FjgTaskManagerPlugin extends Plugin {
     await this.catalogServer.stop();
     this.app.workspace.detachLeavesOfType(TASK_DASHBOARD_VIEW);
     this.app.workspace.detachLeavesOfType(OBJECTIVES_APP_VIEW);
+    this.app.workspace.detachLeavesOfType(OBJECTIVE_CARD_VIEW);
   }
 
   async saveSettings(): Promise<void> {
@@ -785,6 +789,26 @@ export default class FjgTaskManagerPlugin extends Plugin {
     }).open();
   }
 
+  /** Read-only navigation bridge for the global Talk to Vault plugin. */
+  resolveVoiceObjective(file: TFile): string | undefined {
+    // Only the authoritative objective note routes to a card. Updates, files and
+    // similarly named notes continue to use their own native views.
+    const candidate = this.workspaceService.resolveFromFile(file);
+    if (!candidate || candidate.taskFile !== file) return;
+    return this.workspaceService.getById(candidate.record.task_id).taskFile === file
+      ? candidate.record.task_id : undefined;
+  }
+
+  async showVoiceObjective(leaf: WorkspaceLeaf, id: string, expectedFile: TFile): Promise<void> {
+    if (this.workspaceService.getById(id).taskFile !== expectedFile) {
+      throw new Error("The objective changed; search again.");
+    }
+    await leaf.setViewState({ type: OBJECTIVE_CARD_VIEW, active: false, state: { objectiveId: id } });
+    if (leaf.view.getViewType() !== OBJECTIVE_CARD_VIEW || leaf.view.getState().objectiveId !== id) {
+      throw new Error("The objective card could not be opened.");
+    }
+  }
+
   async openTask(taskId: string): Promise<void> {
     const task = this.workspaceService.getById(taskId);
     await this.app.workspace.getLeaf("tab").openFile(task.taskFile, { active: true });
@@ -1131,6 +1155,9 @@ export default class FjgTaskManagerPlugin extends Plugin {
   }
 
   refreshDashboard(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(OBJECTIVE_CARD_VIEW)) {
+      if (leaf.view instanceof ObjectiveCardView) leaf.view.refresh();
+    }
     for (const leaf of this.app.workspace.getLeavesOfType(TASK_DASHBOARD_VIEW)) {
       const view = leaf.view;
       if (view instanceof TaskDashboardView) view.render();

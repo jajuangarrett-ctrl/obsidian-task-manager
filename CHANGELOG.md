@@ -1,5 +1,9 @@
 ## 0.30.52
 
+## 0.30.53
+
+- Open the interactive objective card from Talk to Vault by click or voice, with the chat preserved. Provide exact-file objective navigation to File Focus and File Focus Duo.
+
 - Open a compact **Action details** workspace from the checklist or a dated action in **Home**, and from **All** and the objective workspace.
 - Edit action notes, status, When, deadline, and delegation independently of the parent. Save dated action updates, attach or open files, reveal the action folder, or promote the action. Planned and Waiting actions surface in the relevant Home lists.
 - **Chat with this action**, **Review Files**, and **View Review** keep each action’s data and saved review separate from its parent and siblings. The existing OpenAI disclosures and confirmation still apply.

@@ -1,9 +1,10 @@
+import { ObjectiveCardView } from "./objective-card-view";
 import { expect, it, vi } from "vitest";
 import type { IndexedTask } from "./workspace-service";
 
 const obsidian = vi.hoisted(() => ({ platform: { isMobile: true } }));
 vi.mock("obsidian", () => ({
-  Platform: obsidian.platform, ItemView: class {}, Modal: class {},
+  Platform: obsidian.platform, ItemView: class { async setState() {} }, Modal: class {},
   Component: class { load() {} unload() {} }, TFile: class {}, TFolder: class {},
   setIcon: vi.fn(), Menu: class {}, Notice: class {}, MarkdownRenderer: { render: vi.fn() }
 }));
@@ -41,6 +42,7 @@ class Element {
   createEl(tag: string, options?: ConstructorParameters<typeof Element>[1]) { const child = new Element(tag, options); this.children.push(child); return child; }
   createDiv(options?: ConstructorParameters<typeof Element>[1]) { return this.createEl("div", options); }
   createSpan(options?: ConstructorParameters<typeof Element>[1]) { return this.createEl("span", options); }
+  setText(text: string) { this.text = text; }
   addClass(cls: string) { this.classes.add(cls); }
   toggleClass(cls: string, value: boolean) { if (value) this.classes.add(cls); else this.classes.delete(cls); }
   setAttribute(key: string,value: string) { this.attrs[key] = value; }
@@ -88,7 +90,7 @@ function setup(mobile: boolean) {
   }) as TaskDashboardView;
   root.scrollTop = 128;
   view.render();
-  return { view, root, plugin, openFile, file };
+  return { view, root, plugin, openFile, file, app };
 }
 
 it("opens on-mobile actions in a full-pane route and restores list context and focus on Back", async () => {
@@ -149,4 +151,23 @@ it("preserves the desktop split panel and original workspace tabs", () => {
     expect(panel?.findText("Folder browser")).toBeDefined();
     expect(panel?.findText("Close")).toBeDefined();
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("renders a real checklist, status, files and explicit Markdown option in the native result card", async () => {
+  const { app, file, plugin, openFile } = setup(false);
+  const contentEl = new Element();
+  const view = Object.assign(new ObjectiveCardView({} as never, plugin as never), { contentEl, app });
+  await view.setState({ objectiveId: "goal-1" }, {} as never);
+  expect(view.getState()).toEqual({ objectiveId: "goal-1" });
+  expect(contentEl.findText("Long objective title")).toBeDefined();
+  expect(contentEl.findText("Waiting · No due date")).toBeDefined();
+  expect(contentEl.findText("First step · Ongoing")).toBeDefined();
+  expect(contentEl.findText("Files · 1")).toBeDefined();
+  contentEl.findText("Files · 1")?.handlers.click();
+  contentEl.findText("Evidence.pdf")?.handlers.click();
+  expect(openFile).toHaveBeenCalledWith(file);
+  contentEl.findText("Open objective note")?.handlers.click();
+  expect(plugin.openTask).toHaveBeenCalledWith("goal-1");
+  await view.onClose();
+  expect(contentEl.findText("First step · Ongoing")).toBeUndefined();
 });

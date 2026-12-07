@@ -2805,3 +2805,7 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 @media (max-width: 430px) {
   .fjg-action-workspace input, .fjg-action-workspace select, .fjg-action-workspace textarea { font-size: 16px; }
 }
+
+/* Native objective result tab used by Talk to Vault. */
+.fjg-objective-card-view { overflow: auto; padding: var(--size-4-4); }
+.fjg-objective-card-view > h2 { margin: 0 0 var(--size-4-3); overflow-wrap: anywhere; }

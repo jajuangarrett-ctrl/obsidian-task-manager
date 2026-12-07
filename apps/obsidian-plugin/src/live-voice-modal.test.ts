@@ -1,3 +1,4 @@
+import { OBJECTIVE_CARD_VIEW } from "./objective-card-view-type";
 import { describe, expect, it, vi } from "vitest";
 
 const ui = vi.hoisted(() => ({ mobile: false, width: 386, deferClose: false, modalOpens: 0, foreignChat: false }));
@@ -72,8 +73,13 @@ const task = (id: string, title: string, extra = {}) => ({
   notes: "", updates: [], taskFile: { path: id + "/Task.md", stat: { mtime: 1 } }, archived: false, ...extra
 });
 class Leaf {
-  view: { getViewType: () => string; getState?: () => { file: string }; file?: unknown; containerEl?: Element } | LiveConversationView = { getViewType: () => "empty" };
-  setViewState = vi.fn(async (_state: unknown) => {
+  view: { getViewType: () => string; getState?: () => { file?: string; objectiveId?: string }; file?: unknown; containerEl?: Element } | LiveConversationView = { getViewType: () => "empty" };
+  getViewState() { return { pinned: false }; }
+  setViewState = vi.fn(async (state: { type: string; state?: { objectiveId?: string } }) => {
+    if (state.type === OBJECTIVE_CARD_VIEW) {
+      this.view = { getViewType: () => state.type, getState: () => state.state ?? {} };
+      return;
+    }
     const view = new LiveConversationView(this as never);
     if (ui.foreignChat) (view.contentEl as unknown as Element).documentOverride = {};
     this.view = view;
@@ -89,10 +95,14 @@ function setup(tasks = [task("a", "Budget review")], laneHost = false,
   const released = vi.fn();
   const leaves: Leaf[] = [];
   const nextOpen = vi.fn<(file: unknown, options?: unknown) => Promise<void>>();
+  Object.assign(plugin, { showVoiceObjective: vi.fn(async (leaf: Leaf, id: string, file: unknown) => {
+    await nextOpen(file);
+    await leaf.setViewState({ type: OBJECTIVE_CARD_VIEW, state: { objectiveId: id } });
+  }) });
   const allocate = () => {
     const leaf = new Leaf(); leaves.push(leaf);
     const state = leaf.setViewState.getMockImplementation()!;
-    leaf.setViewState.mockImplementation(async (...args) => { await options.setupChat?.(); await state(...args); });
+    leaf.setViewState.mockImplementation(async (...args) => { if (args[0].type === LIVE_CONVERSATION_VIEW) await options.setupChat?.(); await state(...args); });
     const open = leaf.openFile.getMockImplementation()!;
     leaf.openFile.mockImplementation(async (...args) => { await nextOpen(...args); await open(...args); });
     return leaf;
@@ -279,7 +289,7 @@ describe("wide mobile Talk to Vault launch", () => {
   });
 });
 
-describe("Talk to Vault native note handoff", () => {
+describe("Talk to Vault objective card handoff", () => {
   async function connected(width = 386, textOnly = false, mobile = width < 760, laneHost = false) {
     const tasks = [task("a", "Budget review"), task("b", "Travel review")];
     Object.assign(ui, { mobile, width, deferClose: false, modalOpens: 0, foreignChat: false });
@@ -302,7 +312,7 @@ describe("Talk to Vault native note handoff", () => {
     return { ...result, tasks, execute, search, read, open, session, barItem, callbacks };
   }
 
-  it("docks the exact chat, draft and media into a wide native left pane and reuses the right Markdown leaf", async () => {
+  it("docks the exact chat, draft and media into a wide native left pane and reuses the right objective card tab", async () => {
     const { root, input, plugin, session, open, read, search, callbacks, released, leaves, workspace, tasks, modal } = await connected(1024, false, false);
     const unrelated = new Leaf();
     unrelated.view = { getViewType: () => "markdown", file: { path: "Unrelated.md" } };
@@ -316,7 +326,9 @@ describe("Talk to Vault native note handoff", () => {
     const [chat, note] = leaves;
     expect(chat.setViewState).toHaveBeenCalledWith({ type: LIVE_CONVERSATION_VIEW, active: false });
     expect(workspace.createLeafBySplit).toHaveBeenCalledWith(chat, "vertical", false);
-    expect(note.openFile).toHaveBeenCalledWith(tasks[0].taskFile, { active: true, state: { mode: "preview" } });
+    expect(note.openFile).not.toHaveBeenCalled();
+    expect(note.getViewState().pinned).toBe(false);
+    expect(note.view.getState?.()).toEqual({ objectiveId: tasks[0].record.task_id });
     expect((chat.view as LiveConversationView).contentEl).toBe(root.parentElement);
     expect(root.querySelector("audio")).toBe(audio);
     expect(root.all().some(el => el.text === "I found the budget.")).toBe(true);
@@ -324,7 +336,8 @@ describe("Talk to Vault native note handoff", () => {
     await read("b");
     await open("b");
     expect(leaves).toHaveLength(2);
-    expect(note.openFile).toHaveBeenLastCalledWith(tasks[1].taskFile, expect.any(Object));
+    expect(note.openFile).not.toHaveBeenCalled();
+    expect(note.view.getState?.()).toEqual({ objectiveId: tasks[1].record.task_id });
     expect(unrelated.openFile).not.toHaveBeenCalled();
     expect(unrelated.detach).not.toHaveBeenCalled();
     expect(plugin.openTask).not.toHaveBeenCalled();
@@ -356,7 +369,7 @@ describe("Talk to Vault native note handoff", () => {
     for (let i = 0; i < 2; i++) {
       barItem("Chat")!.handlers.get("click")!();
       expect(workspace.revealLeaf).toHaveBeenLastCalledWith(leaves[0]);
-      barItem("Note")!.handlers.get("click")!();
+      barItem("Objective")!.handlers.get("click")!();
       expect(workspace.revealLeaf).toHaveBeenLastCalledWith(leaves[1]);
     }
     expect(ui.modalOpens).toBe(1);
@@ -409,7 +422,7 @@ describe("Talk to Vault native note handoff", () => {
     expect(host.classes.has("fjg-live-lane-root")).toBe(true);
     expect(root.querySelector("audio")).toBe(audio);
     expect(input.value).toBe("Keep this draft");
-    barItem("Note")!.handlers.get("click")!();
+    barItem("Objective")!.handlers.get("click")!();
     expect(host.classes.has("fjg-live-lane-root")).toBe(false);
     update();
     expect(host.classes.has("fjg-live-lane-root")).toBe(false);
@@ -497,15 +510,15 @@ describe("Talk to Vault native note handoff", () => {
     await search(); await open();
     const [chat, originalNote] = leaves;
     originalNote.view = { getViewType: () => "markdown", getState: () => ({ file: "User-selected.md" }) };
-    barItem("Note")!.handlers.get("click")!();
+    barItem("Objective")!.handlers.get("click")!();
     expect(workspace.revealLeaf).toHaveBeenLastCalledWith(chat);
-    expect(root.all().some(el => el.text.includes("note was closed or changed"))).toBe(true);
+    expect(root.all().some(el => el.text.includes("result was closed or changed"))).toBe(true);
     await read("b"); await open("b");
     expect(leaves).toHaveLength(3);
-    expect(originalNote.openFile).toHaveBeenCalledOnce();
+    expect(originalNote.openFile).not.toHaveBeenCalled();
     expect(originalNote.detach).not.toHaveBeenCalled();
     leaves[2].detach();
-    barItem("Note")!.handlers.get("click")!();
+    barItem("Objective")!.handlers.get("click")!();
     expect(workspace.revealLeaf).toHaveBeenLastCalledWith(chat);
     expect(session.end).not.toHaveBeenCalled();
     modal.close();

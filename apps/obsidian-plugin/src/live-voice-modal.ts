@@ -1,3 +1,4 @@
+import { OBJECTIVE_CARD_VIEW } from "./objective-card-view-type";
 import { Modal, Platform, type App, type WorkspaceLeaf } from "obsidian";
 import type FjgTaskManagerPlugin from "../main";
 import { DashboardLiveSession, type LiveState } from "./live-session";
@@ -9,7 +10,7 @@ import { LIVE_CONVERSATION_VIEW, LiveConversationView } from "./live-conversatio
 import { TASK_DASHBOARD_VIEW } from "./dashboard-view-type";
 import { OBJECTIVES_APP_VIEW } from "./objectives-app-model";
 
-type WorkspacePeer = { leaf: WorkspaceLeaf; view: WorkspaceLeaf["view"]; path?: string };
+type WorkspacePeer = { leaf: WorkspaceLeaf; view: WorkspaceLeaf["view"]; path?: string; objectiveId?: string };
 
 const microphoneDisclosure = "Your microphone and requested objective context go to OpenAI while connected. Uses your saved API key.";
 const typingDisclosure = "Sending starts a paid OpenAI session using your saved key. OpenAI receives your message and requested objective context. Microphone stays off until you turn it on. Clear change requests save immediately.";
@@ -24,7 +25,7 @@ export class LiveVoiceModal extends Modal {
   private navigationEpoch = 0;
   private chatLeaf?: WorkspaceLeaf;
   private noteLeaf?: WorkspaceLeaf;
-  private notePath?: string;
+  private openedObjectiveId?: string;
   private launchPeer?: WorkspacePeer;
   private browsePeer?: WorkspacePeer;
   private laneRoot?: HTMLElement;
@@ -292,9 +293,9 @@ export class LiveVoiceModal extends Modal {
       }
       const chat = this.chatLeaf ?? createdChat!;
       let note = this.noteLeaf;
-      // Reuse only a leaf that still contains the selected native Markdown view. If the
+      // Reuse only a leaf that still contains the selected objective card. If the
       // owner navigated it elsewhere, open another leaf rather than replacing their work.
-      if (note && (!workspace.getLeavesOfType("markdown").includes(note) || note.view.getState().file !== this.notePath)) note = undefined;
+      if (note && (!workspace.getLeavesOfType(OBJECTIVE_CARD_VIEW).includes(note) || note.view.getState().objectiveId !== this.openedObjectiveId || note.getViewState().pinned)) note = undefined;
       if (!note) {
         const wide = this.containerEl.ownerDocument.defaultView?.matchMedia("(min-width: 760px)").matches;
         createdNote = wide && !Platform.isMobile ? workspace.createLeafBySplit(chat, "vertical", false) : workspace.getLeaf("tab");
@@ -303,10 +304,10 @@ export class LiveVoiceModal extends Modal {
       if (!current()) throw new Error("Objective opening was cancelled. Your chat was not restarted.");
       const fresh = this.plugin.workspaceService.getById(taskId);
       if (fresh.taskFile !== task.taskFile) throw new Error("Objective changed; search again.");
-      await note.openFile(fresh.taskFile, { active: true, state: { mode: "preview" } });
+      await this.plugin.showVoiceObjective(note, taskId, fresh.taskFile);
       if (!current()) throw new Error("Objective opening was cancelled. Your chat was not restarted.");
       this.noteLeaf = note;
-      this.notePath = fresh.taskFile.path;
+      this.openedObjectiveId = taskId;
       createdNote = undefined;
       if (createdChat) {
         this.transferToWorkspace(createdChat);
@@ -358,33 +359,34 @@ export class LiveVoiceModal extends Modal {
     if (leaf === this.chatLeaf || kind === LIVE_CONVERSATION_VIEW || kind === "empty") return;
     const path = (kind === "markdown" || this.objectiveChat) ? view.getState?.().file : undefined;
     if (typeof path === "string" && path) return { leaf, view, path };
-    if (kind === TASK_DASHBOARD_VIEW || kind === OBJECTIVES_APP_VIEW) return { leaf, view };
+    if (kind === TASK_DASHBOARD_VIEW || kind === OBJECTIVES_APP_VIEW || kind === OBJECTIVE_CARD_VIEW) return { leaf, view };
   }
 
   private peerStillValid(peer: WorkspacePeer): boolean {
     return this.app.workspace.getLeavesOfType(peer.view.getViewType()).includes(peer.leaf)
-      && peer.leaf.view === peer.view && (peer.path === undefined || peer.view.getState().file === peer.path);
+      && peer.leaf.view === peer.view && (peer.path === undefined || peer.view.getState().file === peer.path)
+      && (peer.objectiveId === undefined || peer.view.getState().objectiveId === peer.objectiveId);
   }
 
   private get returnPeer(): WorkspacePeer | undefined {
     if (this.browsePeer && this.peerStillValid(this.browsePeer)) return this.browsePeer;
-    if (this.noteLeaf && this.app.workspace.getLeavesOfType("markdown").includes(this.noteLeaf)
-        && this.noteLeaf.view.getState().file === this.notePath) {
-      return { leaf: this.noteLeaf, view: this.noteLeaf.view, path: this.notePath };
+    if (this.noteLeaf && this.app.workspace.getLeavesOfType(OBJECTIVE_CARD_VIEW).includes(this.noteLeaf)
+        && this.noteLeaf.view.getState().objectiveId === this.openedObjectiveId) {
+      return { leaf: this.noteLeaf, view: this.noteLeaf.view, objectiveId: this.openedObjectiveId };
     }
     if (this.launchPeer && this.peerStillValid(this.launchPeer)) return this.launchPeer;
   }
 
   private updatePeerControls(): void {
     const peer = this.returnPeer;
-    const noun = peer?.path ? "note" : "dashboard";
+    const noun = peer?.view.getViewType() === OBJECTIVE_CARD_VIEW ? "objective" : peer?.path ? "note" : "dashboard";
     if (this.showNote) {
       this.showNote.hidden = !!this.objectiveChat || !peer;
       this.showNote.setText("Show " + noun);
     }
     if (this.barNote) {
       this.barNote.hidden = !!this.objectiveChat || !peer;
-      this.barNote.setText(peer?.path ? "Note" : "Dashboard");
+      this.barNote.setText(noun.charAt(0).toUpperCase() + noun.slice(1));
       this.barNote.setAttribute("aria-label", "Show " + noun);
     }
   }
@@ -394,7 +396,7 @@ export class LiveVoiceModal extends Modal {
     if (this.closed) return;
     const peer = this.returnPeer;
     if (!peer) {
-      this.status.setText("The opened note was closed or changed. Choose the objective again; your chat is still here.");
+      this.status.setText("The opened result was closed or changed. Choose the objective again; your chat is still here.");
       this.restore();
       return;
     }
