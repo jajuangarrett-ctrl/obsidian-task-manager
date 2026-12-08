@@ -1,4 +1,6 @@
-## 0.30.52
+## 0.30.55
+
+- Add the shared Speak replies toggle without changing the microphone or the split objective conversation.
 
 ## 0.30.54
 
@@ -7,6 +9,8 @@
 ## 0.30.53
 
 - Open the interactive objective card from Talk to Vault by click or voice, with the chat preserved. Provide exact-file objective navigation to File Focus and File Focus Duo.
+
+## 0.30.52
 
 - Open a compact **Action details** workspace from the checklist or a dated action in **Home**, and from **All** and the objective workspace.
 - Edit action notes, status, When, deadline, and delegation independently of the parent. Save dated action updates, attach or open files, reveal the action folder, or promote the action. Planned and Waiting actions surface in the relevant Home lists.

@@ -1,3 +1,4 @@
+import { mountSpokenReplies } from "./spoken-replies";
 import { OBJECTIVE_CARD_VIEW } from "./objective-card-view-type";
 import { Modal, Platform, type App, type WorkspaceLeaf } from "obsidian";
 import type FjgTaskManagerPlugin from "../main";
@@ -52,6 +53,7 @@ export class LiveVoiceModal extends Modal {
   private sources!: HTMLElement;
   private updates!: HTMLElement;
   private audio!: HTMLAudioElement;
+  private stopSpokenReplies?: () => void;
   private playbackButton!: HTMLButtonElement;
   private startButton!: HTMLButtonElement;
   private muteButton!: HTMLButtonElement;
@@ -113,10 +115,12 @@ export class LiveVoiceModal extends Modal {
     this.playbackButton = controls.createEl("button", { text: "Play replies", cls: "fjg-live-playback" });
     this.playbackButton.hidden = true;
     this.playbackButton.addEventListener("click", () => {
+      if (this.audio.muted) return;
       void this.audio.play().then(() => { this.playbackButton.hidden = true; }).catch(() => {
         if (!this.closed) this.status.setText("Could not play replies yet. Try Play replies again.");
       });
     });
+    this.stopSpokenReplies = mountSpokenReplies(controls.createEl("button", { text: "Speak replies", type: "button" }), this.audio, !Platform.isMobile, () => { this.playbackButton.hidden = true; });
     const scroll = root.createDiv({ cls: "fjg-live-scroll" });
     scroll.createEl("p", { text: microphoneDisclosure, cls: "fjg-live-caption fjg-live-mobile-policy" });
     scroll.createEl("p", { text: this.textDisclosure(), cls: "fjg-live-caption fjg-live-mobile-policy fjg-live-mobile-typing-policy" });
@@ -618,6 +622,7 @@ export class LiveVoiceModal extends Modal {
   private finish(): void {
     if (this.closed) return;
     this.closed = true;
+    this.stopSpokenReplies?.();
     this.navigationEpoch++;
     this.unmountWorkspaceLane(); this.stopLane?.(); this.stopLane = undefined;
     this.conversationView?.releaseConversation();
@@ -638,7 +643,7 @@ export class LiveVoiceModal extends Modal {
     this.contentEl.dataset.state = state;
     this.status.setText(message);
     this.status.dataset.state = state;
-    this.playbackButton.hidden = state !== "connected" || !message.includes("Press play below");
+    this.playbackButton.hidden = this.audio.muted || state !== "connected" || !message.includes("Press play below");
     this.startButton.setText(state === "connecting" ? "Connecting…" : state === "connected" ? "Conversation active" : "Start conversation");
     this.status.setAttribute("aria-busy", String(state === "connecting"));
     this.startButton.disabled = ["connecting", "connected", "ending"].includes(state);

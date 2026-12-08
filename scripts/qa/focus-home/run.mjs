@@ -722,6 +722,9 @@ async function checkObjectiveChat(page, host, w) {
     assert.equal(await lane.count(),0,"Compact view uses tab switching, not side-by-side");
     assert.equal(await file.isVisible(),false);
   }
+  const speak = panel.getByRole("button",{name:/^Speak replies:/});
+  if ((await speak.getAttribute("aria-pressed")) === "true") await speak.click();
+  assert.equal(await panel.locator("audio").evaluate(el=>el.muted && !el.controls), true);
   await panel.getByRole("button",{name:"Type a message"}).click();
   const draft = panel.getByRole("textbox",{name:"Message this objective"});
   await draft.fill("Keep this unsubmitted draft");
@@ -732,6 +735,7 @@ async function checkObjectiveChat(page, host, w) {
   await page.getByRole("heading",{name:"Synthetic briefing.md"}).waitFor();
   await restore.click();
   assert.equal(await draft.inputValue(),"Keep this unsubmitted draft");
+  assert.equal(await speak.getAttribute("aria-pressed"), "false");
   if (w >= 720) assert.equal(await page.getByRole("heading",{name:"Synthetic briefing.md"}).isVisible(),true);
   if (host === "mobile" && w >= 720) {
     await page.setViewportSize({width:386,height:678});
