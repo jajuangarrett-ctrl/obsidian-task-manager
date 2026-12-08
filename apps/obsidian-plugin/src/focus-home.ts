@@ -7,9 +7,10 @@ import type { IndexedTask } from "./workspace-service";
 import { mountExpandedContent } from "./lazy-details";
 import { renderActionWorkspaceButton } from "./action-workspace-modal";
 import { objectiveAreas } from "./area-model";
+import { parseTaskUpdatePreviews } from "./update-preview";
 import { localDateKey } from "./dashboard-date";
 import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
-import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, focusDayLabel, focusGroups, searchFocusObjectives, type FocusList, type FocusAction } from "./focus-home-model";
+import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, FOLLOW_UP_GROUP, focusDayLabel, focusGroups, searchFocusObjectives, type FocusList, type FocusAction } from "./focus-home-model";
 
 type Pane = 0 | 1;
 interface ObjectiveDetailSections {
@@ -51,11 +52,31 @@ export class FocusHome {
   private detailReturnKey = "";
   private readingWide = false;
   private markdown?: Component;
+  private cancelDayRefresh?: () => void;
   private readonly expandedFiles = new Set<string>();
+  private readonly expandedFollowUps = new Set<string>();
   private readonly expandedHistory = new Set<string>();
   constructor(private plugin: FjgTaskManagerPlugin, private redraw: () => void, private objective: ObjectiveDetailSections) {}
 
-  dispose(): void { this.markdown?.unload(); this.markdown=undefined; }
+  dispose(): void {
+    this.markdown?.unload(); this.markdown=undefined;
+    this.cancelDayRefresh?.(); this.cancelDayRefresh=undefined;
+  }
+
+  private refreshAfterMidnight(shell: HTMLElement, today: string): void {
+    this.cancelDayRefresh?.();
+    const win=shell.ownerDocument.defaultView;
+    if(!win)return;
+    const midnight=new Date();
+    midnight.setHours(24,0,0,0);
+    const refresh=()=>{if(shell.isConnected && localDateKey()!==today)this.redraw();};
+    const timer=win.setTimeout(refresh,Math.max(1,midnight.getTime()-Date.now()+100));
+    win.addEventListener("focus",refresh);
+    this.cancelDayRefresh=()=>{
+      win.clearTimeout(timer);
+      win.removeEventListener("focus",refresh);
+    };
+  }
 
   snapshot(root: HTMLElement): void {
     this.dispose();
@@ -248,9 +269,10 @@ export class FocusHome {
     }
 
     const today=localDateKey();
-    const pastDueGroup=focusGroups(tasks,"past-due",today,areas)[0];
-    const pastDueCount=(pastDueGroup?.tasks.length || 0) + (pastDueGroup?.actions.length || 0);
-    const pastDueLabel=`${pastDueCount} past-due ${pastDueGroup?.actions.length ? "items" : "objectives"}`;
+    this.refreshAfterMidnight(shell,today);
+    const pastDueGroups=focusGroups(tasks,"past-due",today,areas);
+    const pastDueCount=pastDueGroups.reduce((sum, group) => sum + group.tasks.length + group.actions.length, 0);
+    const pastDueLabel=`${pastDueCount} past-due ${pastDueGroups.some(group=>group.actions.length) ? "items" : "objectives"}`;
     const body=shell.createDiv({cls:"fjg-focus-body"});
     const selection = searchSession ? searchSession.result : { id: this.detailId, path: this.detailPath, wide: this.readingWide };
     const focusedTask = selection && tasks.find(t=>t.record.task_id===selection.id && t.taskFile.path===selection.path && canUseFocusObjective(t));
@@ -279,7 +301,7 @@ export class FocusHome {
       }};
       if(refresh)this.plugin.refreshDashboard();
     };
-    const renderAction=(row:HTMLElement, task:IndexedTask, action:FocusAction["action"], scheduled=false)=>{
+    const renderAction=(row:HTMLElement, task:IndexedTask, action:FocusAction["action"], scheduled=false, followUp=false)=>{
       const id=task.record.task_id,done=task.record.status==="completed";
       checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
         const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
@@ -291,7 +313,12 @@ export class FocusHome {
       if(actionDay)title.createEl("small",{text:`${scheduled && actionDay < today ? "Past due" : "Due"} ${focusDayLabel(actionDay)}`,cls:"fjg-focus-action-due"});
       if (action.status !== "do-soon" && !action.completed) title.createEl("small",{text:statusLabel(action.status),cls:"fjg-focus-action-due"});
       const plan=planningDay(action.scheduled_for);
-      if(plan) title.createEl("small",{text:`Planned ${focusDayLabel(plan)}`,cls:"fjg-focus-action-due"});
+      if(plan) title.createEl("small",{text:`${followUp ? "Follow up" : "Planned"} ${focusDayLabel(plan)}`,cls:"fjg-focus-action-due"});
+      if(followUp) {
+        const latest = parseTaskUpdatePreviews(action.history || "")[0];
+        const preview = latest && description(latest.text).slice(0,140);
+        if(preview) title.createEl("small",{text:`Last update: ${preview}`,cls:"fjg-focus-action-due"});
+      }
       renderActionWorkspaceButton(row,task,action,this.plugin,true);
     };
     const renderDetails=(detail:HTMLElement,task:IndexedTask,pane:Pane,full=false)=>{
@@ -458,8 +485,22 @@ export class FocusHome {
         });
       };
       for(const group of groups){
-        const section=scroller.createEl("section",{cls:"fjg-focus-group"});
-        if(group.label){
+        const followUp=group.key===FOLLOW_UP_GROUP;
+        const disclosure=followUp ? scroller.createEl("details",{cls:"fjg-focus-follow-ups"}) : undefined;
+        if(disclosure) {
+          const key=`${pane}:${list}`;
+          const count=group.tasks.length + group.actions.length;
+          const summary=disclosure.createEl("summary",{text:`Follow-up scheduled (${count})`,attr:{"data-focus-key":`focus-follow-up-${pane}`}});
+          disclosure.open=this.expandedFollowUps.has(key);
+          disclosure.addEventListener("toggle",()=>{
+            if(!disclosure.isConnected)return;
+            if(disclosure.open)this.expandedFollowUps.add(key);
+            else this.expandedFollowUps.delete(key);
+          });
+          if (list === "today") summary.title="These deadlines are still past due. Items return to Today on their When date.";
+        }
+        const section=(disclosure ?? scroller).createEl("section",{cls:"fjg-focus-group"});
+        if(group.label && !followUp){
           const caption=section.createDiv({cls:"fjg-focus-date"});
           caption.createEl("h3",{text:group.label});
           if(group.key==="0-overdue") {
@@ -485,8 +526,13 @@ export class FocusHome {
           const due=planningDay(r.due), past=!!due && due<today && !done;
           if(r.scheduled_for || r.due){
             const sub=name.createEl("small",{cls:"fjg-focus-meta"});
-            if(r.scheduled_for)sub.createSpan({text:`Planned ${r.scheduled_for}`});
+            if(r.scheduled_for)sub.createSpan({text:`${followUp ? "Follow up" : "Planned"} ${r.scheduled_for}`});
             if(r.due)sub.createSpan({text:`${past?"Past due":"Due"} ${r.due}`,cls:past?"fjg-focus-overdue":undefined});
+          }
+          if(followUp) {
+            const latest=task.updates?.find(update=>update.type==="update" || update.type==="note");
+            const preview=latest && description(latest.text).slice(0,140);
+            if(preview) name.createEl("small",{text:`Last update: ${preview}`,cls:"fjg-focus-meta"});
           }
           if(canScheduleFocusObjective(task)){
             name.draggable=true;
@@ -499,7 +545,7 @@ export class FocusHome {
         for (const {task,action} of group.actions) {
           const key=`focus-action-parent-${pane}-${JSON.stringify([task.record.task_id,action.id])}`;
           const card=section.createDiv({cls:"fjg-focus-dated-action"});
-          renderAction(card.createDiv({cls:"fjg-focus-action-row"}),task,action,true);
+          renderAction(card.createDiv({cls:"fjg-focus-action-row"}),task,action,true,followUp);
           button(card,`Action in ${task.record.title}`,()=>run(async()=>{
             taskNow(task);
             this.activePane=pane;this.scheduleId="";this.readingWide=false;

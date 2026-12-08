@@ -2,6 +2,12 @@
 
 Objective workspaces with nested Actions for Obsidian, with a native dashboard, live update cards, voice/text quick capture, AI drafting, Gmail intake, Chrome clipping, safe agent updates, archive moves, and migration tooling.
 
+## Schedule a follow-up from Home
+
+After logging an update, set **When** to a future follow-up date. For an action, open **Action details** to set its own **When**. Overdue items with a future When move out of the active list into the collapsed **Follow-up scheduled** group. Expand it to see the deadline, follow-up date and latest update, if there is one. A progress entry on its own does not defer anything.
+
+On the chosen day the item appears in **Today**, still marked past due. If the item remains open after that day it goes back to the active **Past Due** group. Deadlines due today stay visible regardless of When; the **Past Due** total also counts overdue items in the collapsed group. No status or deadline changes are made by this display rule.
+
 ## Reorder an objective’s actions
 
 In an objective’s checklist, choose **Reorder actions**, select a new position beside an action, and choose **Save order**. Only visible actions move; actions hidden by your completed and delegated filters keep their slots. Cancel discards the draft order.

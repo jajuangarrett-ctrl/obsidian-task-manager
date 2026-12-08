@@ -50,6 +50,14 @@ if (new URL(location.href).searchParams.has("order")) {
   parityTask.record.subtasks.splice(1, 0, {id:"delegated",title:"Hidden delegated fixture",status:"delegate",completed:false});
   parityTask.record.subtasks.push({id:"later-action",title:"Call the workshop team",status:"do-soon",completed:false});
 }
+if (new URL(location.href).searchParams.has("follow-up")) {
+  const due=addFocusDays(day,-1);
+  const progress=make("HR approval follow-up","waiting",{due});
+  progress.updates=[{type:"update",text:"Emailed HR for approval.",timestamp:day}];
+  tasks.push(progress, make("Deadline cannot be hidden","do-soon",{due:day,scheduled_for:tomorrow}));
+  parityTask.record.subtasks.push({id:"later-follow",title:"Check with HR",status:"waiting",completed:false,
+    due,scheduled_for:tomorrow,history:`### ${day}T12:00:00Z\n\nSent the draft to HR.`});
+}
 const duplicate=new Set();
 const get=id=>{if(duplicate.has(id))throw Error("Conflicting copies.");const t=tasks.find(t=>t.record.task_id===id);if(!t)throw Error("Not indexed");return t;};
 const app={workspace:{on:()=>()=>{},getLeaf:()=>({openFile:async file=>record("open-related")(file.path)})},vault:{getAllLoadedFiles:()=>[new TFolder(area)]}};

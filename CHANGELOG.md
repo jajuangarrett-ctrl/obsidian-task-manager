@@ -1,3 +1,8 @@
+## 0.30.56
+
+- Keep overdue objectives and actions with a future **When** in a collapsed **Follow-up scheduled** section on Home. See the original deadline and latest logged update, when available.
+- Resurface them in **Today** on the chosen date without clearing or moving the deadline. Deadlines due today stay visible, and the Past Due total includes scheduled follow-ups.
+
 ## 0.30.55
 
 - Add the shared Speak replies toggle without changing the microphone or the split objective conversation.

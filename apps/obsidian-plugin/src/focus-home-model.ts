@@ -16,6 +16,18 @@ export const FOCUS_LISTS = [
 export type FocusList = (typeof FOCUS_LISTS)[number]["key"] | `area:${string}`;
 export type FocusAction = { task: IndexedTask; action: IndexedTask["record"]["subtasks"][number]; due: string };
 export type FocusGroup = { key: string; label: string; tasks: IndexedTask[]; actions: FocusAction[]; scheduleDay?: string };
+export const FOLLOW_UP_GROUP = "3-follow-up";
+// Keep the deadline itself untouched. Only an explicit When changes where
+// an overdue item appears; a deadline due today always stays in Today.
+function homeDateBucket(list: "today" | "past-due", today: string, plan: string, due: string) {
+  if (due && due < today) {
+    if (plan > today) return FOLLOW_UP_GROUP;
+    if (list === "past-due" || plan !== today) return "0-overdue";
+  }
+  if (list === "today" && ((due && due <= today) || (plan && plan <= today))) return "1-today";
+  return "";
+}
+
 export const canUseFocusObjective = (t: IndexedTask) => !t.archived && !t.record.__fjgSourceArchived
   && t.record.status !== "archived" && !isConvertedOriginal(t.record);
 export const canScheduleFocusObjective = (t: IndexedTask) => canUseFocusObjective(t) && t.record.status !== "completed";
@@ -64,6 +76,14 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
     if (action) group.actions.push(action);
     groups.set(key, group);
   };
+  const addDated = (task: IndexedTask, plan: string, due: string, action?: FocusAction) => {
+    if (list !== "today" && list !== "past-due") return false;
+    const key = homeDateBucket(list, today, plan, due);
+    if (!key) return false;
+    add(key, key === FOLLOW_UP_GROUP ? "Follow-up scheduled" : key === "1-today" ? "Today"
+      : list === "today" ? "Past Due" : "", action ? undefined : task, key === "1-today" ? today : undefined, action);
+    return true;
+  };
   if (list==="upcoming") add(addFocusDays(today,1),"Tomorrow",undefined,addFocusDays(today,1));
   if (list==="today") add("1-today","Today",undefined,today);
   for (const task of tasks) {
@@ -85,11 +105,7 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
         const entry = {task, action, due};
         if (list === "waiting" ? action.status === "waiting" : list === "someday" && action.status === "on-hold")
           add("list","",undefined,undefined,entry);
-        else if (due && due < today && (list === "today" || list === "past-due"))
-          add("0-overdue",list === "today" ? "Past Due" : "",undefined,undefined,entry);
-        else if (list === "today" && dates[0] && dates[0] <= today)
-          add("1-today","Today",undefined,today,entry);
-        else if (list === "upcoming") {
+        else if (!addDated(task, plan, due, entry) && list === "upcoming") {
           const day = dates.find(date=>date>today);
           if (day) add(day,day === addFocusDays(today,1) ? "Tomorrow" : focusDayLabel(day),undefined,day,entry);
         }
@@ -101,12 +117,9 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
     if (list==="logbook") {
       if (done) { const day = planningDay(r.completed_at.slice(0,10)); add(day||"0000",day ? focusDayLabel(day) : "Earlier",task); }
     } else if (!done) {
-      if (list==="past-due") {
-        if (due && due<today) add("0-overdue","",task);
-      } else if (list==="today") {
-        if (due && due<today) add("0-overdue","Past Due",task);
-        else if (dates[0] && dates[0]<=today) add("1-today","Today",task,today);
-        else if (!dates.length && r.status==="do-first") add("2-priority","Do First · not scheduled",task);
+      if (list==="past-due" || list==="today") {
+        if (!addDated(task, plan, due) && list==="today" && !dates.length && r.status==="do-first")
+          add("2-priority","Do First · not scheduled",task);
       } else if (list==="upcoming") {
         const day = dates.find(date=>date>today);
         if (day) add(day,day===addFocusDays(today,1)?"Tomorrow":focusDayLabel(day),task,day);
@@ -120,8 +133,11 @@ export function focusGroups(tasks: readonly IndexedTask[], list: FocusList, toda
     }
   }
   return [...groups.values()].filter(g=>g.tasks.length || g.actions.length || (!needle && !!g.scheduleDay))
-    .sort((a,b)=>(list==="logbook"?-1:1)*a.key.localeCompare(b.key)).map(g=>({...g,actions:g.actions.sort((a,b)=>a.due.localeCompare(b.due) || a.action.title.localeCompare(b.action.title)
+    .sort((a,b)=>(list==="logbook"?-1:1)*a.key.localeCompare(b.key)).map(g=>({...g,actions:g.actions.sort((a,b)=>
+      (g.key === FOLLOW_UP_GROUP ? (a.action.scheduled_for || "").localeCompare(b.action.scheduled_for || "") : 0)
+      || a.due.localeCompare(b.due) || a.action.title.localeCompare(b.action.title)
       || a.task.record.task_id.localeCompare(b.task.record.task_id) || a.action.id.localeCompare(b.action.id)),tasks:g.tasks.sort((a,b)=>
+      (g.key === FOLLOW_UP_GROUP ? (a.record.scheduled_for || "").localeCompare(b.record.scheduled_for || "") : 0) ||
       (list==="logbook" ? b.record.completed_at.localeCompare(a.record.completed_at) : 0) ||
       (a.record.due||"9999").localeCompare(b.record.due||"9999") ||
       b.record.updated_at.localeCompare(a.record.updated_at) || a.record.title.localeCompare(b.record.title) || a.record.task_id.localeCompare(b.record.task_id))}));

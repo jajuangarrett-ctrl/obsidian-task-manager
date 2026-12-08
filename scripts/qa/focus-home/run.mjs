@@ -54,6 +54,10 @@ try {
   if (process.env.INSPECT === "1") {
     console.log(await page.locator(".view-content").ariaSnapshot());
     console.log(await page.locator(".view-content").evaluate(e => e.innerHTML.slice(0, 12000)));
+  } else if (process.env.ONLY_FOLLOW_UP === "1") {
+    await checkFollowUp(page, 386, 678);
+    await checkFollowUp(page, 871, 520);
+    await checkFollowUp(page, 1200, 700);
   } else if (process.env.ONLY_ACTION_ROWS === "1") {
     await checkActionRows(page);
   } else if (process.env.ONLY_CHECKLIST_ORDER === "1") {
@@ -64,6 +68,7 @@ try {
     await checkObjectiveChat(page, "mobile", 871);
     await checkObjectiveChat(page, "mobile", 386);
     await checkLegacyObjectiveChat(page);
+    if (process.env.ONLY_OBJECTIVE_CHAT !== "1") await checkFollowUp(page, 386, 678);
   }
   assert.deepEqual(errors, [], "Browser runtime errors");
   assert.deepEqual(external, [], "Unexpected outside requests");
@@ -863,4 +868,51 @@ async function checkActionRows(page) {
   assert.equal(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action").length),0,"Opening a dated action does not change its status");
   console.log("PASS Home checklist and dated action: transparent buttons, split hit targets, safe title navigation and circle-only completion.");
   await page.setViewportSize({width:386,height:678});
+}
+
+
+async function checkFollowUp(page, width, height) {
+  await page.setViewportSize({width,height});
+  const start = new Date(2026, 11, 8, 12);
+  await page.clock.setFixedTime(start);
+  await page.goto(url+"?follow-up=1");
+  const pane=page.getByRole("region",{name:"Primary focus list"});
+  const folded=pane.locator(".fjg-focus-follow-ups");
+  const objective=pane.getByRole("button",{name:/^HR approval follow-up/});
+  const action=pane.getByRole("button",{name:/^Check with HR/});
+  await folded.getByText("Follow-up scheduled (1)",{exact:true}).waitFor();
+  assert.equal(await folded.getAttribute("open"),null);
+  assert.equal(await action.isVisible(),false);
+  await pane.getByRole("button",{name:/^Deadline cannot be hidden/}).waitFor();
+  await objective.click();
+  await page.getByRole("button",{name:"When",exact:true}).click();
+  await page.getByLabel("Planning day for HR approval follow-up").fill("2026-12-09");
+  await page.locator(".fjg-focus-schedule").getByRole("button",{name:"Save",exact:true}).click();
+  // Wide layouts show the open objective beside the list. Back restores the list without changing the schedule.
+  const back=page.getByRole("button",{name:"Back to lists"});
+  if(await back.isVisible()) await back.click();
+  await folded.getByText("Follow-up scheduled (2)",{exact:true}).waitFor();
+  assert.equal(await objective.isVisible(),false);
+  await folded.locator(":scope > summary").click();
+  await folded.getByText("Last update: Emailed HR for approval.").waitFor();
+  await folded.getByText("Last update: Sent the draft to HR.").waitFor();
+  assert.equal(await folded.getByText(/Past due/).count(),2);
+  await pane.getByRole("button",{name:"View all 4 past-due items"}).click();
+  await pane.getByRole("heading",{name:/Past Due/,level:2}).waitFor();
+  assert.equal(await folded.getAttribute("open"),null);
+  await pane.getByRole("button",{name:"Choose primary list"}).click();
+  await page.getByRole("button",{name:/^Today$/}).click();
+  await page.clock.setFixedTime(new Date(2026,11,9,12));
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  const today=pane.locator(".fjg-focus-group").filter({has:page.getByRole("heading",{name:"Today",level:3,exact:true})});
+  await today.getByRole("button",{name:/^HR approval follow-up/}).waitFor();
+  assert.equal(await objective.count(),1);
+  assert.equal(await action.count(),1);
+  assert.match(await objective.innerText(),/Past due 2026-12-07/);
+  assert.match(await action.innerText(),/Past due/);
+  const saved=await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="plan"));
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].due,"2026-12-07");
+  await page.clock.setFixedTime(new Date());
+  console.log(`Follow-up grouping, deadline, count, and resurfacing verified at ${width}px`);
 }

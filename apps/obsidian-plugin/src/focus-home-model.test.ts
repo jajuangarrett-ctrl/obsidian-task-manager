@@ -1,6 +1,6 @@
 import { describe,it,expect } from "vitest";
 import { createTaskRecord,parseTaskMarkdown,renderTaskMarkdown,validatePlanningDay } from "@fjg/task-core";
-import { focusGroups,addFocusDays,searchFocusObjectives } from "./focus-home-model";
+import { focusGroups,addFocusDays,searchFocusObjectives,FOLLOW_UP_GROUP } from "./focus-home-model";
 import type { IndexedTask } from "./workspace-service";
 
 const anchor="2026-11-26";
@@ -16,7 +16,7 @@ describe("Focus Lists smart filters",()=>{
     const overdue=make("Overdue","waiting","2026-11-25","2026-11-27");
     const priority=make("Priority","do-first");
     const tasks=[today,both,overdue,priority,both];
-    expect(labels(tasks,"today")).toEqual(["Overdue","Today planned","Priority"]);
+    expect(labels(tasks,"today")).toEqual(["Today planned","Priority","Overdue"]);
     expect(labels(tasks,"upcoming")).toEqual(["Overdue","Two dates","Today planned"]);
     expect(focusGroups(tasks,"upcoming",anchor,[]).find(g=>g.tasks.includes(both))?.scheduleDay).toBe("2026-11-28");
   });
@@ -57,8 +57,8 @@ describe("Focus Lists smart filters",()=>{
 it("offers past-due deadlines separately from today's deadlines, stale plans and finished work",()=>{
   const tasks=[make("Overdue waiting","waiting","2026-11-25"),make("Overdue hold","on-hold","2026-10-17","2026-12-02"),
     make("Due today","do-soon",anchor),make("Stale plan","ongoing","","2026-11-24"),make("Finished","completed","2026-11-23")];
-  expect(labels(tasks,"past-due")).toEqual(["Overdue hold","Overdue waiting"]);
-  expect(focusGroups(tasks,"today",anchor,[])[0]).toMatchObject({label:"Past Due",tasks:[tasks[1],tasks[0]]});
+  expect(labels(tasks,"past-due")).toEqual(["Overdue waiting","Overdue hold"]);
+  expect(focusGroups(tasks,"today",anchor,[])[0]).toMatchObject({label:"Past Due",tasks:[tasks[0]]});
 });
 
 
@@ -111,4 +111,31 @@ it("keeps an action's When, deadline and delegate independent and surfaces Waiti
   expect(record.due).toBe("2026-12-08");
   expect(record.scheduled_for).toBeUndefined();
   expect(record.subtasks).toEqual([action]);
+});
+
+
+it("defers only overdue items with a future When and resurfaces each once on its follow-up day", () => {
+  const old = "2026-11-25", next = "2026-11-28";
+  const item = make("Past due, planned", "waiting", old, next);
+  const parent = make("Parent unrelated to action", "ongoing", "2026-12-15", "", { subtasks: [
+    { id: "deferred", title: "Action follow-up", due: old, scheduled_for: next, status: "waiting" },
+    { id: "today", title: "Action due today", due: anchor, scheduled_for: next, status: "do-soon" },
+    { id: "closed", title: "Closed", due: old, scheduled_for: next, status: "completed" }
+  ] });
+  const dueToday = make("Real deadline today", "do-soon", anchor, next);
+  const archived = {...make("Archived", "waiting", old, next),archived:true};
+  const tasks = [item, parent, dueToday, archived];
+  const grouped = (day: string, list: "today" | "past-due" = "today") => focusGroups(tasks,list,day,[]);
+  const counts = (day: string,list: "today" | "past-due") => grouped(day,list)
+    .map(g=>[g.key,g.tasks.map(t=>t.record.title),g.actions.map(a=>a.action.id)]);
+  expect(counts(anchor,"today")).toEqual([["1-today",["Real deadline today"],["today"]],
+    [FOLLOW_UP_GROUP,["Past due, planned"],["deferred"]]]);
+  expect(counts(anchor,"past-due")).toEqual([[FOLLOW_UP_GROUP,["Past due, planned"],["deferred"]]]);
+  expect(counts(next,"today")).toEqual([["1-today",["Past due, planned","Real deadline today"],["deferred","today"]]]);
+  expect(grouped(next)[0].actions[0].due).toBe(old);
+  expect(counts("2026-11-29","today")[0]).toEqual(["0-overdue",["Past due, planned","Real deadline today"],["deferred","today"]]);
+  expect(item.record.due).toBe(old);
+  expect(parent.record.due).toBe("2026-12-15");
+  expect(parent.record.subtasks[0].due).toBe(old);
+  expect(labels(tasks,"waiting")).toEqual(["Past due, planned"]);
 });
