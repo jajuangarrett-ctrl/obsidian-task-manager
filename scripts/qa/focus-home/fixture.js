@@ -1,3 +1,4 @@
+import { ActionWorkspaceModal } from "../../../apps/obsidian-plugin/src/action-workspace-modal.ts";
 import { LiveVoiceModal } from "../../../apps/obsidian-plugin/src/live-voice-modal.ts";
 import { LiveConversationView } from "../../../apps/obsidian-plugin/src/live-conversation-view.ts";
 import { Platform } from "obsidian";
@@ -12,13 +13,19 @@ import { TaskDashboardView } from "../../../apps/obsidian-plugin/src/dashboard-v
 import { localDateKey } from "../../../apps/obsidian-plugin/src/dashboard-date.ts";
 import { addFocusDays } from "../../../apps/obsidian-plugin/src/focus-home-model.ts";
 window.fixtureEvents=[];
+const openActionWorkspace=ActionWorkspaceModal.prototype.onOpen;
+ActionWorkspaceModal.prototype.onOpen=function() {
+  openActionWorkspace.call(this);
+  // Obsidian supplies the close control; add its equivalent in the mock host.
+  this.modalEl.createEl("button",{text:"Close action details"}).addEventListener("click",()=>this.close());
+};
 const day=localDateKey(), tomorrow=addFocusDays(day,1), later=addFocusDays(day,3);
 const area="02 Programs/Synthetic Program/Synthetic Tasks";
 let id=0;
 function make(title,status,other={},dest="08 Tasks/Inbox/Files") {
   const folderPath=dest+"/"+title;
   return {folderPath,taskFile:new TFile(folderPath+"/task.md"),notes:"## Notes\nSynthetic objective summary.",updates:[],relatedFiles:[],statusAssigned:true,archived:false,
-    record:{task_id:"obj_"+(++id),title,status,due:"",completed_at:day+"T12:00:00Z",updated_at:day+"T12:00:00Z",priority:"normal",project:"",tags:[],people:[],delegated_to:"",subtasks:[],...other}};
+    record:{task_id:"obj_"+(++id),title,status,due:"",completed_at:day+"T12:00:00Z",updated_at:day+"T12:00:00Z",priority:"normal",project:"",tags:[],people:[],delegated_to:"",...other,subtasks:(other.subtasks||[]).map(a=>({notes:"",due:"",...a}))}};
 }
 const tasks=[
  make("Coordinate Three Temporary Counselor Offices During the Campus Renovation Across All Service Locations","waiting",{due:addFocusDays(day,-2)}),
@@ -82,10 +89,18 @@ const service={
    t.record={...t.record,subtasks:old.map(x=>moving.has(x.id)?map.get(order[i++]):x)};
    window.fixtureEvents.push({action:"reorder-actions",ids:t.record.subtasks.map(x=>x.id)});
  },
+ async patchActionDetails(target,before,fields) {
+   const t=get(target.id);
+   const action=t.record.subtasks.find(a=>a.id===target.actionId);
+   if (!action || t.taskFile.path!==target.observedPath || action!==before) throw Error("Stale fixture action");
+   const patch=Object.fromEntries(Object.entries(fields).filter(([k,v])=>(v||"")!==(action[k]||"")));
+   Object.assign(action,patch);
+   window.fixtureEvents.push({action:"save-action",patch,parentDue:t.record.due});
+ },
  async updateSubtask(id,a,patch){await gate();const r=get(id).record;const action=r.subtasks.find(x=>x.id===a);Object.assign(action,patch);action.completed=action.status==="completed";window.fixtureEvents.push({action:"save-action",patch,parentDue:r.due});},
 };
 const record=(name)=>(...args)=>window.fixtureEvents.push({action:name,args});
-const plugin={app,objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox",hideCompletedActions:localStorage.getItem("hideCompletedActions")==="true", hideDelegatedActions:localStorage.getItem("hideDelegatedActions")==="true"},saveSettings:async()=>{ for(const key of ["hideCompletedActions","hideDelegatedActions"]) localStorage.setItem(key,String(plugin.settings[key])); },refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openObjectiveFileReview:(id, observedPath, mode)=>{
+const plugin={app,releaseObjectiveChatHost:()=>{},objectiveSelection:new ObjectiveSelection(),workspaceService:service,settings:{dashboardDefault:"do-first",inboxRoot:"08 Tasks/Inbox",hideCompletedActions:localStorage.getItem("hideCompletedActions")==="true", hideDelegatedActions:localStorage.getItem("hideDelegatedActions")==="true"},saveSettings:async()=>{ for(const key of ["hideCompletedActions","hideDelegatedActions"]) localStorage.setItem(key,String(plugin.settings[key])); },refreshDashboard:()=>view.render(),openLiveVoice:record("voice"),openObjectiveChat:record("objective-chat"),openObjectiveFileReview:(id, observedPath, mode)=>{
   record("review")(id,observedPath,mode);
   if(mode!=="view" || id!==parityTask.record.task_id)return;
   const fact=(text)=>({text,kind:"fact",evidence:["s1"]});

@@ -158,23 +158,23 @@ async function runScenarios(page, out) {
   assert.ok(plusBox.width>=44 && plusBox.height>=44);
   assert.equal(await quickPlus.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
   assert.ok((await pane1.getByRole("heading",{name:"Checklist"}).boundingBox()).y < (await pane1.getByText("Synthetic objective summary.",{exact:true}).boundingBox()).y);
-  const edit=pane1.getByRole("button",{name:"Edit action Check draft schedule",exact:true});
+  const edit=pane1.getByRole("button",{name:"Open action details for Check draft schedule",exact:true});
   const editBox=await edit.boundingBox();
   assert.ok(editBox.width>=44 && editBox.height>=44,"Editing has its own mobile touch target");
   const {day:fixtureDay,tomorrow:fixtureTomorrow,later:fixtureLater}=await page.evaluate(()=>window.focusFixture);
   await edit.tap();
-  const actionDialog=page.getByRole("dialog",{name:"Edit action"});
-  const actionDate=actionDialog.getByLabel("Action due date");
+  const actionDialog=page.getByRole("dialog",{name:"Check draft schedule"});
+  const actionDate=actionDialog.getByLabel("Deadline");
   assert.equal(await actionDate.inputValue(),fixtureTomorrow);
   await actionDate.evaluate((el,next)=>{el.value=next;},fixtureLater);
   await actionDialog.getByRole("button",{name:"Save action",exact:true}).tap();
-  await actionDialog.waitFor({state:"hidden"});
+  await actionDialog.getByRole("button",{name:"Close action details",exact:true}).tap();
   assert.deepEqual(await page.evaluate(()=>window.fixtureEvents.filter(e=>e.action==="save-action")),
     [{action:"save-action",patch:{due:fixtureLater},parentDue:fixtureDay}],"One save replaces the action date without touching the parent deadline or status");
   assert.ok(await pane1.locator(".fjg-focus-action-due").isVisible(),"Home shows the saved action date");
   await edit.tap();
   assert.equal(await actionDate.inputValue(),fixtureLater,"The replacement persists when reopening the action editor");
-  await actionDialog.getByRole("button",{name:"Cancel",exact:true}).tap();
+  await actionDialog.getByRole("button",{name:"Close action details",exact:true}).tap();
   await page.evaluate(()=>window.focusFixture.openDeadline());
   const deadline=page.getByRole("dialog",{name:"Due date: Confirm advisor coverage"});
   const deadlineInput=deadline.getByLabel("Due date for Confirm advisor coverage");
@@ -238,7 +238,7 @@ async function runScenarios(page, out) {
     "obj_4","08 Tasks/Inbox/Files/Confirm advisor coverage/task.md"
   ]);
   await reading.getByText(/Synthetic objective summary/).waitFor();
-  await reading.getByRole("button",{name:"Complete Check draft schedule",exact:true}).waitFor();
+  await reading.getByRole("button",{name:"Reopen Check draft schedule",exact:true}).waitFor();
   assert.ok((await reading.getByRole("heading",{name:"Checklist",exact:true}).boundingBox()).y <
     (await reading.getByRole("heading",{name:"Objective notes",exact:true}).boundingBox()).y);
 
@@ -619,9 +619,10 @@ async function runScenarios(page, out) {
   await page.getByRole("button",{name:"Back to lists",exact:true}).click();
   assert.equal(await parentLink.evaluate(el=>el===document.activeElement),true);
   await page.setViewportSize({width:386,height:678});
-  await pane2.getByRole("button",{name:"Edit action Follow up on the pod",exact:true}).tap();
-  await page.getByLabel("Action due date",{exact:true}).fill(await page.evaluate(()=>window.focusFixture.tomorrow));
+  await pane2.getByRole("button",{name:"Open action details for Follow up on the pod",exact:true}).tap();
+  await page.getByLabel("Deadline",{exact:true}).fill(await page.evaluate(()=>window.focusFixture.tomorrow));
   await page.getByRole("button",{name:"Save action",exact:true}).tap();
+  await page.getByRole("button",{name:"Close action details",exact:true}).tap();
   await groupOf(actionCard).getByRole("heading",{name:"Tomorrow",exact:true}).waitFor();
   assert.equal(await groupOf(parentRow).getByRole("heading",{level:3}).textContent(),await dateLabel(5));
   await actionCard.getByRole("button",{name:"Complete Follow up on the pod",exact:true}).tap();
@@ -879,7 +880,7 @@ async function checkFollowUp(page, width, height) {
   const pane=page.getByRole("region",{name:"Primary focus list"});
   const folded=pane.locator(".fjg-focus-follow-ups");
   const objective=pane.getByRole("button",{name:/^HR approval follow-up/});
-  const action=pane.getByRole("button",{name:/^Check with HR/});
+  const action=pane.getByRole("button",{name:"Open action: Check with HR"});
   await folded.getByText("Follow-up scheduled (1)",{exact:true}).waitFor();
   assert.equal(await folded.getAttribute("open"),null);
   assert.equal(await action.isVisible(),false);
