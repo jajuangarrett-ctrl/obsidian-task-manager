@@ -1,3 +1,7 @@
+## 0.30.57
+
+- Add **Bulk When** to Home. Select objectives and actions across Home lists or search, pick one planning date, and apply it in one pass. Deadlines stay unchanged. Undo restores the prior When dates without overwriting later edits.
+
 ## 0.30.56
 
 - Keep overdue objectives and actions with a future **When** in a collapsed **Follow-up scheduled** section on Home. See the original deadline and latest logged update, when available.

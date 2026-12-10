@@ -1,5 +1,6 @@
 import { isObjectiveFileName, namedStem, objectiveFileName, taskArtifactPathParts, updateNamesForTask } from "./objective-file-names";
 import type { ObjectiveSelection } from "./objective-selection";
+import { patchBulkWhen, type WhenChange, type WhenResult } from "./bulk-when";
 import { isReviewArtifact, retargetSavedReview, type ReviewTarget } from "./objective-file-review";
 import { VaultObjectiveReviewWorkspace } from "./objective-file-review-vault";
 import { movedPath, rewriteMovedLinks } from "./move-links";
@@ -2337,6 +2338,44 @@ ${clean}`].filter(Boolean).join("\n\n")
     else await this.app.vault.modify(task.taskFile, apply(await this.app.vault.read(task.taskFile)));
     await this.refresh();
     return this.getById(taskId);
+  }
+
+  /** Group selected records by objective note, and refresh once for the whole batch. */
+  async bulkChangePlanningDays(changes: readonly WhenChange[]): Promise<WhenResult> {
+    const groups = new Map<string, WhenChange[]>();
+    for (const change of changes) {
+      validatePlanningDay(change.day);
+      const group = groups.get(change.taskId) ?? [];
+      group.push(change);
+      groups.set(change.taskId, group);
+    }
+    const result: WhenResult = {changed: [], unchanged: [], skipped: []};
+    const now = new Date().toISOString();
+    for (const [id, group] of groups) {
+      try {
+        const task = this.getById(id);
+        const file = task.taskFile;
+        if (task.archived || task.record.__fjgSourceArchived || group.some(change => change.path !== file.path)) {
+          throw new Error("The objective moved or is no longer open.");
+        }
+        await this.app.vault.process(file, source => {
+          const current = this.getById(id);
+          if (current.taskFile !== file || current.archived || group.some(change => change.path !== file.path)) {
+            throw new Error("The objective moved or is no longer open.");
+          }
+          return patchBulkWhen(source, id, group, now);
+        });
+        for (const change of group) {
+          if (change.day === change.prior) result.unchanged.push(change);
+          else result.changed.push(change);
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        for (const target of group) result.skipped.push({target, reason});
+      }
+    }
+    if (result.changed.length) await this.refresh();
+    return result;
   }
 
   async changeDueDate(

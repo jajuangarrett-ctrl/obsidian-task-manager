@@ -2852,3 +2852,18 @@ body:has(> .menu:not([hidden]):not(.is-hidden)) .fjg-live-workspace-switch { vis
 }
 .fjg-focus-action-title .fjg-focus-action-name,
 .fjg-focus-action-title .fjg-focus-action-due { white-space: normal !important; }
+
+/* Home bulk scheduling is opt-in and never shares controls with completion. */
+.fjg-focus-toolbar .fjg-focus-bulk-when-toggle { width:44px; height:44px; padding:0; }
+.fjg-focus-toolbar .fjg-focus-bulk-when-toggle:is([aria-expanded="true"],:hover,:focus-visible) { background:var(--focus-tint); }
+.fjg-focus-bulk-when { flex:none; display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; padding:4px 12px; border-block:1px solid var(--focus-rule); background:var(--focus-paper); }
+.fjg-focus-bulk-when-controls { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.fjg-focus-bulk-when-controls input { max-width:100%; color:var(--text-normal); }
+.fjg-focus-home .fjg-focus-bulk-when p { font-size:var(--font-ui-small); color:var(--text-muted); }
+.fjg-focus-home .fjg-focus-when-check { align-self:flex-start; width:44px; min-height:44px; padding:0; border:0; box-shadow:none; background:transparent; }
+.fjg-focus-home .fjg-focus-when-check:disabled { opacity:.4; }
+.fjg-focus-home .is-bulk-when-selected { background:var(--focus-tint); box-shadow:inset 3px 0 0 var(--focus-accent); border-radius:8px; }
+@container fjg-focus (max-width:350px) {
+  .fjg-focus-toolbar { padding-inline:4px; gap:1px; }
+  .fjg-focus-toolbar-end { gap:0; }
+}

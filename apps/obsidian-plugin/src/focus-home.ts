@@ -10,6 +10,7 @@ import { objectiveAreas } from "./area-model";
 import { parseTaskUpdatePreviews } from "./update-preview";
 import { localDateKey } from "./dashboard-date";
 import { OBJECTIVE_STATUS_CHOICES } from "./dashboard-model";
+import { actionCanChangeWhen, invertWhenChanges, WhenSelection, whenTarget, type WhenTarget } from "./bulk-when";
 import { canScheduleFocusObjective, canUseFocusObjective, FOCUS_LISTS, FOLLOW_UP_GROUP, focusDayLabel, focusGroups, searchFocusObjectives, type FocusList, type FocusAction } from "./focus-home-model";
 
 type Pane = 0 | 1;
@@ -47,6 +48,9 @@ export class FocusHome {
   private promiseError = "";
   private scheduleId = "";
   private postpone = "";
+  private selectingWhen = false;
+  private readonly whenSelection = new WhenSelection();
+  private bulkDay = "";
   private detailId = "";
   private detailPath = "";
   private detailReturnKey = "";
@@ -146,6 +150,24 @@ export class FocusHome {
       return el;
     };
     const jump=(key:string)=>{this.restoreKey=key;this.redraw();};
+    const closeBulkWhen=()=>{
+      this.selectingWhen=false;this.whenSelection.clear();this.bulkDay="";
+      jump("focus-bulk-when");
+    };
+    const selectionButton=(row:HTMLElement,target:WhenTarget,enabled:boolean)=>{
+      const checked=this.whenSelection.has(target);
+      const region=row.closest(".fjg-focus-pane")?.getAttribute("aria-label") ?? "details";
+      const key=JSON.stringify(["bulk-when",region,target.taskId,target.actionId || null]);
+      const el=button(row,"",()=>{
+        if (this.busy || !enabled) return;
+        this.whenSelection.set(target,!checked);
+        jump(key);
+      },{key,cls:"fjg-focus-when-check",icon:checked?"square-check":"square",pressed:checked,
+        label:`${checked?"Unselect":"Select"} ${target.actionId?"action":"objective"} ${target.title} for bulk When`});
+      el.disabled=!enabled;
+      row.toggleClass("is-bulk-when-selected",checked);
+    };
+
     const run=(action:()=>Promise<unknown>,from?:HTMLButtonElement|HTMLInputElement|HTMLSelectElement)=>void this.run(action,from);
     const taskNow=(task:IndexedTask,editing=true)=>{
       const current=this.plugin.workspaceService.getById(task.record.task_id);
@@ -186,6 +208,15 @@ export class FocusHome {
     }, { cls: "fjg-focus-search-button", label: "Search objectives", icon: "search", key: "focus-search-button" });
     searchButton.title = "Search objectives";
     searchButton.setAttribute("aria-expanded", String(!!searchSession));
+    const bulkToggle=button(trailing,"",()=>{
+      if(this.busy)return;
+      if(this.selectingWhen){closeBulkWhen();return;}
+      this.selectingWhen=true;this.scheduleId="";this.promiseError="";
+      this.picker=null;
+      jump("focus-bulk-when");
+    },{cls:"fjg-focus-bulk-when-toggle",label:"Bulk When",icon:"calendar-range",key:"focus-bulk-when"});
+    bulkToggle.title="Bulk When: reschedule selected items";
+    bulkToggle.setAttribute("aria-expanded",String(this.selectingWhen));
     const add=button(trailing,"",()=>capture("",this.layout==="split"?this.activePane:0),{cls:"fjg-focus-plus",label:"Quick Entry",icon:"plus",key:"focus-add-0"});
     add.draggable=true;
     add.addEventListener("dragstart",ev=>{this.drag={type:"capture"};ev.dataTransfer?.setData("text/plain","New objective");if(ev.dataTransfer)ev.dataTransfer.effectAllowed="copy";});
@@ -201,6 +232,38 @@ export class FocusHome {
       {cls:"fjg-focus-sections-toggle",icon:"panel-top"});
     sectionsButton.setAttribute("aria-controls",sections.controls);
     updateSectionsButton();
+    if(this.selectingWhen && !this.draft) {
+      const chosen=this.whenSelection.snapshot();
+      const panel=shell.createDiv({cls:"fjg-focus-bulk-when",attr:{role:"region","aria-label":"Bulk When"}});
+      panel.createEl("strong",{text:`Bulk When · ${chosen.length} selected`,attr:{"aria-live":"polite"}});
+      const controls=panel.createDiv({cls:"fjg-focus-bulk-when-controls"});
+      const input=controls.createEl("input",{type:"date",attr:{"aria-label":"New When date","data-focus-key":"focus-bulk-date"}});
+      input.value=this.bulkDay;
+      const apply=button(controls,"Apply",()=>run(async()=>{
+        const day=validatePlanningDay(this.bulkDay);
+        if(!day || !chosen.length)return;
+        const results=await this.plugin.workspaceService.bulkChangePlanningDays(chosen.map(item=>({...item,day})));
+        this.selectingWhen=false;this.whenSelection.clear();this.bulkDay="";
+        const {changed,unchanged,skipped}=results;
+        const summary=[
+          changed.length?`Updated When for ${changed.length} ${changed.length===1?"item":"items"}`:"",
+          unchanged.length?`${unchanged.length} already on that date`:"",
+          skipped.length?`${skipped.length} skipped because they changed, were unavailable, or couldn't be saved`:"",
+        ].filter(Boolean).join(" · ");
+        if(changed.length) this.undo={text:summary,apply:async()=>{
+          const restored=await this.plugin.workspaceService.bulkChangePlanningDays(invertWhenChanges(changed));
+          const failures=restored.skipped.length;
+          new Notice(`Restored When for ${restored.changed.length} ${restored.changed.length===1?"item":"items"}`+
+            (failures?`; ${failures} no longer matched and were left unchanged.`:"."));
+        }};
+        if(skipped.length || !changed.length) new Notice(summary || "No When dates changed.");
+        this.restoreKey="focus-bulk-when";this.plugin.refreshDashboard();
+      },apply),{cls:"mod-cta"});
+      const readValue=()=>{this.bulkDay=input.value;apply.disabled=!this.bulkDay || !chosen.length;};
+      input.addEventListener("input",readValue);input.addEventListener("change",readValue);readValue();
+      button(controls,"Cancel",()=>{if(!this.busy)closeBulkWhen();});
+      if(!chosen.length) panel.createEl("p",{text:"Select objectives or actions. Deadlines stay the same."});
+    }
     if(this.undo){
       const undo=this.undo, notice=shell.createDiv({cls:"fjg-focus-undo",attr:{role:"status"}});
       notice.createSpan({text:undo.text});
@@ -303,7 +366,8 @@ export class FocusHome {
     };
     const renderAction=(row:HTMLElement, task:IndexedTask, action:FocusAction["action"], scheduled=false, followUp=false)=>{
       const id=task.record.task_id,done=task.record.status==="completed";
-      checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
+      if(this.selectingWhen) selectionButton(row,whenTarget(task,action),canScheduleFocusObjective(task)&&actionCanChangeWhen(action));
+      else checkButton(row,JSON.stringify([id,action.id]),action.completed,action.title,async()=>{
         const current=taskNow(task),fresh=current.record.subtasks.find(x=>x.id===action.id);
         if(!fresh||fresh.status!==action.status||current.record.status==="completed")throw new Error("This action changed. Reopen it before editing.");
         await this.plugin.workspaceService.updateSubtask(id,action.id,{status:action.completed?"do-soon":"completed"});
@@ -344,7 +408,7 @@ export class FocusHome {
       }
       if (r.delegated_to) tools.createSpan({ text: `Delegated to ${r.delegated_to}`, cls: "fjg-task-static-meta" });
       if(!done){
-        button(tools,"When",()=>{this.scheduleId=this.scheduleId===id?"":id;this.postpone=r.scheduled_for||"";jump(this.scheduleId?`focus-when-${pane}-${id}`:full?"focus-objective-detail":`focus-row-${pane}-${id}`);},{icon:"calendar-days"});
+        if(!this.selectingWhen) button(tools,"When",()=>{this.scheduleId=this.scheduleId===id?"":id;this.postpone=r.scheduled_for||"";jump(this.scheduleId?`focus-when-${pane}-${id}`:full?"focus-objective-detail":`focus-row-${pane}-${id}`);},{icon:"calendar-days"});
         button(tools,"Deadline",()=>this.plugin.openTaskDueDateModal(id));
         button(tools,"Add action",()=>this.plugin.openObjectiveActionModal(id));
       }
@@ -431,6 +495,7 @@ export class FocusHome {
         for (const task of found.slice(0, 100)) {
           const selected = searchSession.result?.id === task.record.task_id;
           const row = results.createDiv({ cls: `fjg-focus-row${selected ? " is-open" : ""}` });
+          if(this.selectingWhen) selectionButton(row,whenTarget(task),canScheduleFocusObjective(task));
           const name = button(row, task.record.title, () => run(async () => {
             taskNow(task);
             this.scheduleId = "";
@@ -447,7 +512,7 @@ export class FocusHome {
         scroll.scrollTop = 0;
       });
       field.addEventListener("keydown", event => {
-        if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); results.querySelector("button")?.click(); }
+        if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); results.querySelector<HTMLButtonElement>(".fjg-focus-title")?.click(); }
       });
       renderResults();
       scroll.scrollTop = this.positions.get("objective-search") || 0;
@@ -512,7 +577,8 @@ export class FocusHome {
         for(const task of group.tasks){
           const r=task.record,id=r.task_id,done=r.status==="completed", opened=this.selected[pane]===id, activeDetail=pane===0&&focusedTask?.record.task_id===id;
           const row=section.createDiv({cls:`fjg-focus-row${opened||activeDetail?" is-open":""}`});
-          checkButton(row,id,done,r.title,()=>updateStatus(task,done?"restore":"completed",false));
+          if(this.selectingWhen) selectionButton(row,whenTarget(task),canScheduleFocusObjective(task));
+          else checkButton(row,id,done,r.title,()=>updateStatus(task,done?"restore":"completed",false));
           const name=button(row,"",()=>{
             this.scheduleId="";
             if(pane===0 && landscape()){
@@ -534,7 +600,7 @@ export class FocusHome {
             const preview=latest && description(latest.text).slice(0,140);
             if(preview) name.createEl("small",{text:`Last update: ${preview}`,cls:"fjg-focus-meta"});
           }
-          if(canScheduleFocusObjective(task)){
+          if(!this.selectingWhen && canScheduleFocusObjective(task)){
             name.draggable=true;
             name.addEventListener("dragstart",ev=>{this.drag={type:"objective",id,path:task.taskFile.path,prior:r.scheduled_for||""};ev.dataTransfer?.setData("text/plain","Objective");if(ev.dataTransfer)ev.dataTransfer.effectAllowed="move";});
             name.addEventListener("dragend",()=>{this.drag=undefined;});
@@ -575,6 +641,7 @@ export class FocusHome {
       scroll.scrollTop=this.positions.get(key)||0;
     }
     shell.addEventListener("keydown",event=>{
+      if(event.key==="Escape" && this.selectingWhen && !this.busy && !this.draft){event.preventDefault();closeBulkWhen();return;}
       if(event.key==="Escape" && this.scheduleId){this.scheduleId="";this.redraw();}
       else if(event.key==="Escape" && searchSession){
         event.preventDefault(); if (focusedTask) closeDetail(); else closeSearch(); return;

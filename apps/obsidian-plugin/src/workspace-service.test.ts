@@ -2593,3 +2593,63 @@ it("plans an objective independently of its deadline and refuses stale undo or a
   await expect(service.changePlanningDay(id,"2026-02-31",item.taskFile.path)).rejects.toThrow(/valid/);
   expect((await service.changePlanningDay(id,"",item.taskFile.path,"2026-11-27")).record.scheduled_for).toBeUndefined();
 });
+
+it("bulk changes When across objectives and actions without touching deadlines, custom YAML or other actions", async () => {
+  const {service,vault}=createService(true);
+  await service.initialize();
+  const first=await service.createTask({title:"Same title",due:"2027-01-01",scheduledFor:"2026-12-10",initialActions:["First","Second"]});
+  const second=await service.createTask({title:"Same title",due:"2027-01-02"});
+  const id=first.record.task_id, path=first.taskFile.path, action=first.record.subtasks[0];
+  await service.updateSubtask(id,action.id,{due:"2027-01-03"});
+  const source=await vault.read(first.taskFile as never);
+  await vault.modify(first.taskFile as never,source
+    .replace("---\n","---\ncustom_note: untouched # keep comment\n")
+    .replace(/(    title: First)/,"$1\n    custom_action: retain"));
+  const {whenTarget,invertWhenChanges}=await import("./bulk-when");
+  const snapshot=[
+    whenTarget(service.getById(id)),whenTarget(service.getById(id),service.getById(id).record.subtasks[0]),whenTarget(second)
+  ];
+  const process=vi.spyOn(vault,"process");
+  const result=await service.bulkChangePlanningDays(snapshot.map(target=>({...target,day:"2026-12-14"})));
+  expect(result.changed).toHaveLength(3);
+  expect(result.skipped).toEqual([]);
+  expect(process.mock.calls.filter(([file])=>file.path===path)).toHaveLength(1);
+  expect(process.mock.calls.filter(([file])=>file.path===second.taskFile.path)).toHaveLength(1);
+  expect(service.getById(id).record).toMatchObject({due:"2027-01-01",scheduled_for:"2026-12-14",status:"inbox"});
+  expect(service.getById(id).record.subtasks[0]).toMatchObject({due:"2027-01-03",scheduled_for:"2026-12-14",title:"First"});
+  expect(service.getById(id).record.subtasks[1].scheduled_for).toBeUndefined();
+  expect(service.getById(second.record.task_id).record).toMatchObject({due:"2027-01-02",scheduled_for:"2026-12-14"});
+  expect(await vault.read(first.taskFile as never)).toContain("custom_note: untouched # keep comment");
+  expect(await vault.read(first.taskFile as never)).toContain("custom_action: retain");
+  await service.changePlanningDay(second.record.task_id,"2026-12-16",second.taskFile.path,"2026-12-14");
+  const undo=await service.bulkChangePlanningDays(invertWhenChanges(result.changed));
+  expect(undo.changed).toHaveLength(2);
+  expect(undo.skipped).toHaveLength(1);
+  expect(service.getById(id).record.scheduled_for).toBe("2026-12-10");
+  expect(service.getById(id).record.subtasks[0].scheduled_for).toBeUndefined();
+  expect(service.getById(second.record.task_id).record.scheduled_for).toBe("2026-12-16");
+});
+
+it("bulk When rejects stale and closed targets, leaves sibling edits intact, and prevalidates the chosen date", async () => {
+  const {service,vault}=createService(true);
+  await service.initialize();
+  const open=await service.createTask({title:"Open objective",initialActions:["Selected","Untouched"]});
+  const done=await service.createTask({title:"Completed objective",status:"completed"});
+  const {whenTarget}=await import("./bulk-when");
+  const target=whenTarget(open,open.record.subtasks[0]);
+  const day="2026-12-14";
+  const before=await vault.read(open.taskFile as never);
+  await expect(service.bulkChangePlanningDays([{...target,day:"2026-02-31"}])).rejects.toThrow(/valid/);
+  const duplicate=await service.bulkChangePlanningDays([{...target,day},{...target,day}]);
+  expect(duplicate.skipped).toHaveLength(2);
+  expect(await vault.read(open.taskFile as never)).toBe(before);
+  const result=await service.bulkChangePlanningDays([
+    {...target,day},{...whenTarget(done),day},{...whenTarget(open),path:"moved.md",day}
+  ]);
+  expect(result.skipped).toHaveLength(3);
+  expect(await vault.read(open.taskFile as never)).toBe(before);
+  const success=await service.bulkChangePlanningDays([{...target,day}]);
+  expect(success.changed).toHaveLength(1);
+  expect(service.getById(open.record.task_id).record.scheduled_for).toBeUndefined();
+  expect(service.getById(open.record.task_id).record.subtasks[1].scheduled_for).toBeUndefined();
+});
