@@ -1,3 +1,4 @@
+import { renderRelatedCaptures } from "./related-captures";
 import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
 import { Component, MarkdownRenderer, Notice, setIcon, TFolder } from "obsidian";
@@ -59,6 +60,7 @@ export class FocusHome {
   private cancelDayRefresh?: () => void;
   private readonly expandedFiles = new Set<string>();
   private readonly expandedFollowUps = new Set<string>();
+  private readonly expandedCaptures = new Set<string>();
   private readonly expandedHistory = new Set<string>();
   constructor(private plugin: FjgTaskManagerPlugin, private redraw: () => void, private objective: ObjectiveDetailSections) {}
 
@@ -459,6 +461,12 @@ export class FocusHome {
         if(preview)detail.createEl("p",{text:preview});
       }
       if (actions.length) this.objective.actions(detail, task);
+      const capturesPath = task.taskFile.path;
+      renderRelatedCaptures(detail, this.plugin.app, capturesPath, {
+        initiallyOpen: this.expandedCaptures.has(disclosureKey),
+        onToggle: (open) => { if (open) this.expandedCaptures.add(disclosureKey); else this.expandedCaptures.delete(disclosureKey); },
+        verifyObjective: () => { try { return taskNow(task, false).taskFile.path === capturesPath; } catch { return false; } },
+      });
       const history = detail.createEl("details", { cls: "fjg-focus-history" });
       history.createEl("summary", { text: "Updates" });
       history.open = this.expandedHistory.has(disclosureKey);

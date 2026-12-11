@@ -1,3 +1,4 @@
+import { renderRelatedCaptures } from "./related-captures";
 import { renderActionWorkspaceButton } from "./action-workspace-modal";
 import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
@@ -20,13 +21,14 @@ export class ObjectiveWorkspaceContent {
   private generation = 0;
   private readonly markdownComponent = new Component();
   private disposed = false;
+  private capturesOpen = false;
   private mobileMoreOpen = false;
   private mobileFilesOpen = false;
   private appSection: AppDetailSection = "Overview";
   constructor(private readonly app: App, private readonly plugin: FjgTaskManagerPlugin, private readonly taskId: string,
     readonly contentEl: HTMLElement, private readonly setTitle: (title: string) => void, folder = false, actions = false,
     private readonly mobileOverview: boolean | "app" = false,
-    private readonly dialog?: { host: HTMLElement; onOpenFile: () => void }) {
+    private readonly dialog?: { host: HTMLElement; onOpenFile: () => void; onOpenCapture?: () => void }) {
     this.tab = folder ? "folder" : actions ? "actions" : "brief";
   }
   dispose(): void { this.disposed = true; this.generation++; this.markdownComponent.unload(); this.contentEl.empty(); }
@@ -38,6 +40,16 @@ export class ObjectiveWorkspaceContent {
     if (this.dialog) this.plugin.openObjectiveChat(this.taskId, observedPath, this.dialog.host);
     else this.plugin.openObjectiveChat(this.taskId, observedPath);
   }
+  private renderCaptures(parent: HTMLElement, path: string): void {
+    if (this.disposed) return;
+    renderRelatedCaptures(parent, this.app, path, {
+      initiallyOpen: this.capturesOpen,
+      onToggle: (open) => { this.capturesOpen = open; },
+      verifyObjective: () => { try { return !this.disposed && this.plugin.workspaceService.getById(this.taskId).taskFile.path === path; } catch { return false; } },
+      onOpenSource: this.dialog?.onOpenCapture,
+    });
+  }
+
   private async render(): Promise<void> {
     if (this.disposed) return;
     const generation = ++this.generation;
@@ -88,6 +100,7 @@ export class ObjectiveWorkspaceContent {
       body.createEl("h3",{text:"Objective brief"});
       if(brief){this.button(body,"Edit Start Here note",()=>void this.app.workspace.getLeaf("tab").openFile(brief));const content=await this.app.vault.read(brief);if(generation!==this.generation)return;await MarkdownRenderer.render(this.app,content,body.createDiv({cls:"fjg-start-here-markdown"}),brief.path,this.markdownComponent);}
       else {body.createEl("p",{text:"Create a Start Here note for the outcome, open questions, waiting items and key files. Status and next action above stay linked to the objective record."});const create=this.button(body,"Create Start Here note",()=>{create.disabled=true;void service.ensureStartHereNote(this.taskId).then(file=>{void this.app.workspace.getLeaf("tab").openFile(file);void this.render();}).catch(error=>{new Notice(String(error));create.disabled=false;});});create.disabled=task.archived;}
+      this.renderCaptures(body, task.taskFile.path);
       const fileHeading = body.createDiv({ cls: "fjg-objective-files-heading" });
       fileHeading.createEl("h3", { text: "Key files" });
       const observedPath = task.taskFile.path;
@@ -175,6 +188,7 @@ export class ObjectiveWorkspaceContent {
       body.createEl("h3", { text: "Objective notes" });
       body.createEl("p", { cls: "fjg-app-note-preview", text: previewText(task.notes) });
     }
+    this.renderCaptures(body, observedPath);
     this.button(body, "Open objective note", () => this.runAppAction(observedPath, () => this.plugin.openTask(this.taskId)));
   }
 
@@ -219,6 +233,7 @@ export class ObjectiveWorkspaceContent {
       openChat: () => this.openChat(observedPath),
     }, (section) => this.renderFiles(section.createDiv({ cls: "fjg-workspace-file-list" }), files, false));
 
+    this.renderCaptures(body, observedPath);
     const secondary = body.createEl("details", { cls: "fjg-overview-mobile-secondary" });
     secondary.open = this.mobileMoreOpen;
     secondary.createEl("summary", { text: "More objective options" });
@@ -295,7 +310,7 @@ export class ObjectiveWorkspaceModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("fjg-objective-workspace-shell");
     this.workspace = new ObjectiveWorkspaceContent(this.app, this.plugin, this.taskId, this.contentEl, title => this.setTitle(title), this.folder, this.actions, false,
-      { host: this.modalEl, onOpenFile: () => { if (this.modalEl.querySelector(".fjg-live-lane, .fjg-live-note-bar")) this.close(); } });
+      { host: this.modalEl, onOpenFile: () => { if (this.modalEl.querySelector(".fjg-live-lane, .fjg-live-note-bar")) this.close(); }, onOpenCapture: () => this.close() });
     this.workspace.refresh();
   }
   onClose(): void {

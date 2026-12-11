@@ -1,3 +1,7 @@
+## 0.30.58
+
+- Added a collapsed **Related captures** section on objective details, including Home. It uses the opt-in index from Capture & Relate 0.0.5 or newer and opens the original bullet or source note. It does not write to the objective, Updates, or Actions.
+
 ## 0.30.57
 
 - Add **Bulk When** to Home. Select objectives and actions across Home lists or search, pick one planning date, and apply it in one pass. Deadlines stay unchanged. Undo restores the prior When dates without overwriting later edits.

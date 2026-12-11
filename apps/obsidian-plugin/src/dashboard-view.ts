@@ -1,3 +1,4 @@
+import { renderRelatedCaptures } from "./related-captures";
 import { renderActionWorkspaceButton } from "./action-workspace-modal";
 import { renderChecklistOrderButton } from "./action-checklist-order";
 import { hiddenChecklistMessage, actionProgressLabel, renderActionProgress, renderChecklistVisibilityToggles, visibleChecklistActions } from "./action-checklist-visibility";
@@ -101,6 +102,7 @@ export class TaskDashboardView extends ItemView {
   private projectQuery = "";
   private view: TaskViewKey = "do-first";
   private project = ALL_PROJECTS;
+  private readonly expandedCaptureTasks = new Set<string>();
   private readonly expandedUpdateTasks = new Set<string>();
   private readonly expandedSubtasks = new Set<string>();
 
@@ -1037,6 +1039,12 @@ export class TaskDashboardView extends ItemView {
     }
     this.renderObjectiveFiles(row, task);
     this.renderSubtasks(row, task);
+    const id = task.record.task_id, path = task.taskFile.path;
+    renderRelatedCaptures(row, this.app, path, {
+      initiallyOpen: this.expandedCaptureTasks.has(id),
+      onToggle: (open) => { if (open) this.expandedCaptureTasks.add(id); else this.expandedCaptureTasks.delete(id); },
+      verifyObjective: () => { try { return this.taskPlugin.workspaceService.getById(id).taskFile.path === path; } catch { return false; } },
+    });
     this.renderRecentUpdates(row, task);
   }
 
